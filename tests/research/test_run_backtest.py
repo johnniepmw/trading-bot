@@ -408,23 +408,82 @@ def test_trial_2_refuses_a_log_without_exactly_trial_1s_runs() -> None:
         rb.prior_sharpes(log, rb.TRIAL_2)
 
 
-def test_trial_2_is_pinned_to_its_export(
+def test_trial_2_is_pinned_to_its_export(export: Path) -> None:
+    history = rb.load_trade_history(export, rb.verify(export))
+    with pytest.raises(rb.DevFolderError, match="pinned to another export"):
+        rb.check_pins(rb.TRIAL_2, "0" * 64, history)
+
+
+def test_trial_2_is_pinned_to_its_seven_funds(export: Path) -> None:
+    history = rb.load_trade_history(export, rb.verify(export))
+    six = {i: b for i, b in history.items() if i.ticker != "SGLN"}
+    with pytest.raises(rb.DevFolderError, match="expects the funds"):
+        rb.check_pins(rb.TrialSet(2, "t2-", rb.QUARTERS, None, funds=rb.TRIAL_2.funds), "x", six)
+
+
+def test_trial_2s_pins_are_the_specs_values() -> None:
+    pins = rb.TRIAL_2
+    assert (pins.signal_months, pins.evaluation_start, pins.series_start, pins.return_days) == (
+        frozenset({3, 6, 9, 12}),
+        date(2015, 7, 31),
+        date(2014, 6, 9),
+        1878,
+    )
+    assert pins.manifest_sha256 == "0ccb09ff4b59279a0e52d4886007cdc4076ce5cadb4ed6e5b47dda7a4b0e6e2f"
+    assert pins.funds == frozenset({"VWRP", "VUKE", "EMIM", "IGLT", "VAGP", "INXG", "SGLN"})
+
+
+def test_trial_2_refuses_a_run_without_the_pinned_return_days(
+    tmp_path: Path, export: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(rb, "tree_is_clean", lambda: True)
+    log, report = tmp_path / "trial-log.md", tmp_path / "report.md"
+    assert (
+        rb.main(["--trial", "1", "--data", str(export), "--report", str(report), "--trial-log", str(log)])
+        == 0
+    )
+    before = log.read_text()
+    monkeypatch.setitem(rb.TRIAL_SETS, 2, rb.TrialSet(2, "t2-", rb.QUARTERS, None, return_days=1))
+    two = [
+        "--trial",
+        "2",
+        "--data",
+        str(export),
+        "--report",
+        str(tmp_path / "r2.md"),
+        "--trial-log",
+        str(log),
+    ]
+    assert rb.main(two) == 1
+    assert "not the pinned 1" in capsys.readouterr().err
+    assert log.read_text() == before and not (tmp_path / "r2.md").exists()
+
+
+def test_a_malformed_trial_log_is_refused_cleanly(
     tmp_path: Path, export: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(rb, "tree_is_clean", lambda: True)
-    code = rb.main(
-        [
-            "--trial",
-            "2",
-            "--data",
-            str(export),
-            "--report",
-            str(tmp_path / "r.md"),
-            "--trial-log",
-            str(tmp_path / "l.md"),
-        ]
+    log = tmp_path / "l.md"
+    log.write_text(
+        "| trial | config | costs | params | per-day sharpe | days | note |\n"
+        "|---|---|---|---|---|---|---|\n"
+        "| base | c | 2x | {} | oops | 1 |  |\n"
     )
-    assert code == 1 and not (tmp_path / "l.md").exists()
+    assert (
+        rb.main(
+            [
+                "--trial",
+                "1",
+                "--data",
+                str(export),
+                "--report",
+                str(tmp_path / "r.md"),
+                "--trial-log",
+                str(log),
+            ]
+        )
+        == 1
+    )
 
 
 def test_trial_2_is_pinned_to_its_series_start(export: Path) -> None:
@@ -445,5 +504,6 @@ def test_trial_1_rows_dont_block_trial_2s_first_run_but_trial_2_rows_do(
     assert rb.main(two) == 0
     rows = rb.logged_trials(log.read_text())
     assert sum(r[0].startswith("t2-") for r in rows) == 14 and len(rows) == 28
-    assert "strategy trial 2" in report.read_text() and "14 configurations" in report.read_text()
+    text = report.read_text()
+    assert "strategy trial 2" in text and "14 configurations" in text and "trial 1's logged runs" in text
     assert rb.main(two) == 2  # a second trial 2 run needs a reason

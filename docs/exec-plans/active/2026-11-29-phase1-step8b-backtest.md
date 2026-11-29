@@ -123,4 +123,13 @@ with a gate recommendation. The hold-out is opened only after the owner's go-ahe
   lookahead check on its own rule, and a per-trial rerun guard. Evidence: `tests/backtest/
   test_engine.py` (4 new), `tests/research/test_run_backtest.py` (8 new); 102 pass.
 
+- Trial 2 review round 1 (reviewer): changes required, 1 blocking, fixed: the return-days and
+  export pins now have tests that fail without them, and the trial set's constants are pinned
+  to the spec's values by a test. Taken: the seven traded funds are pinned; trial 2's report
+  shows trial 1's turnover and costs beside its own; a malformed trial log is refused with a
+  clean message; the spec's status says approved and frozen. Decision: "logged with a trial
+  column" is met by the `trial` column's `t2-` prefix (configs end `-q`), which keeps trial 1's
+  rows as they are. Noted, not changed: a trial 2 rerun would still count only trial 1's rows
+  in the Deflated Sharpe (it needs `--rerun-reason`, and the spec allows one run).
+
 ## Outcome

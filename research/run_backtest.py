@@ -93,6 +93,8 @@ class TrialSet:
     manifest_sha256: str | None = None  # pinned export
     series_start: date | None = None
     return_days: int | None = None
+    funds: frozenset[str] | None = None  # the traded tickers, pinned
+    reference: str = ""  # an earlier trial's figures to report beside this one's
 
     @property
     def suffix(self) -> str:
@@ -108,6 +110,8 @@ TRIAL_2 = TrialSet(
     manifest_sha256="0ccb09ff4b59279a0e52d4886007cdc4076ce5cadb4ed6e5b47dda7a4b0e6e2f",
     series_start=date(2014, 6, 9),
     return_days=1878,
+    funds=frozenset({"VWRP", "VUKE", "EMIM", "IGLT", "VAGP", "INXG", "SGLN"}),
+    reference="trial 1 (monthly): turnover 224% of equity a year; costs £55.60 in all",
 )
 TRIAL_SETS = {1: TRIAL_1, 2: TRIAL_2}
 
@@ -453,6 +457,7 @@ def report(  # noqa: PLR0913 - the report's inputs
     trials: dict[tuple[str, str], Trial] = results["trials"]
     base: Trial = trials[("base", "2x")]
     gate_: Gate = results["gate"]
+    earlier = "trial 1's logged runs and " if results["trial_set"].number > 1 else ""
     lines = [
         f"# Backtest results: development data, strategy trial {results['trial_set'].number}",
         "",
@@ -461,7 +466,8 @@ def report(  # noqa: PLR0913 - the report's inputs
         f"{results['benchmark_start']}.",
         f"Runner commit {commit}; manifest SHA-256 {manifest_sha}; bootstrap seed {seed}, {samples} samples,",
         f"mean block {BOOT_BLOCK} days. Starting capital £{INITIAL_CASH}; cash earns nothing.",
-        f"Deflated Sharpe counts every trial so far "
+        f"Deflated Sharpe counts {earlier}"
+        f"this run's "
         f"({results['figures']['configurations']:.0f} configurations "
         f"at 2x costs, {results['figures']['runs']:.0f} runs); the trial log holds {logged} rows.",
         "",
@@ -502,7 +508,8 @@ def report(  # noqa: PLR0913 - the report's inputs
         f"- Bootstrap (21-day months): losing months median {streaks['losing_months_median']}, 95th "
         f"percentile {streaks['losing_months_p95']}; days under water median "
         f"{streaks['under_water_median']}, 95th percentile {streaks['under_water_p95']}.",
-        f"- Turnover {yearly:.0%} of equity a year; costs £{costs:.2f} in all.",
+        f"- Turnover {yearly:.0%} of equity a year; costs £{costs:.2f} in all."
+        + (f" For comparison, {results['trial_set'].reference}." if results["trial_set"].reference else ""),
         "",
         "| Risk layer's reason | Orders |",
         "|---|---|",
@@ -558,6 +565,8 @@ def check_pins(trial_set: TrialSet, manifest_sha: str, history: Mapping[Instrume
         raise DevFolderError(
             f"trial {trial_set.number} is pinned to another export (manifest {manifest_sha[:12]})"
         )
+    if trial_set.funds is not None and {i.ticker for i in history} != trial_set.funds:
+        raise DevFolderError(f"trial {trial_set.number} expects the funds {sorted(trial_set.funds)}")
     start = min(b.day for bars in history.values() for b in bars)
     if trial_set.series_start and start != trial_set.series_start:
         raise DevFolderError(f"trial {trial_set.number} expects the series to start {trial_set.series_start}")
@@ -589,7 +598,12 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0911 - each refu
         print(f"no folder for the report: {args.report.parent}", file=sys.stderr)
         return 2
     existing = args.trial_log.read_text() if args.trial_log.exists() else ""
-    if any(r[0] == f"{trial_set.prefix}base" for r in logged_trials(existing)) and not args.rerun_reason:
+    try:
+        rows = logged_trials(existing)
+    except ValueError:
+        print(f"refused: {args.trial_log} has a malformed row", file=sys.stderr)
+        return 1
+    if any(r[0] == f"{trial_set.prefix}base" for r in rows) and not args.rerun_reason:
         print(
             "the trial log already has runs: a rerun needs --rerun-reason (it is a new trial)",
             file=sys.stderr,

@@ -1,6 +1,6 @@
 # Strategy trial 2: trial 1's rule, acted on at quarter ends
 
-Status: **draft for the owner's approval; not run.** Frozen on merge. Changing anything here
+Status: **approved by the owner and frozen 2026-11-29 (#92); not yet run.** Changing anything here
 after results exist is a new trial and goes in `research/trial-log.md`.
 
 ## Why this trial, stated honestly
