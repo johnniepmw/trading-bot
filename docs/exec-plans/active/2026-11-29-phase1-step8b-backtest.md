@@ -86,6 +86,16 @@ with a gate recommendation. The hold-out is opened only after the owner's go-ahe
   check or a risk path).
 
 ## Progress log
+- 2026-11-29 runner built (step 1): `research/run_backtest.py`; `research/validation.py` gains
+  stepped windows, calendar-month returns, losing runs, time under water, bootstrap streak
+  quantiles and trial-log config/cost/note columns; the gate interpretations are in the spec.
+  Evidence: `tests/research/test_run_backtest.py` (19, on a synthetic export: AC1 refusals,
+  AC2 traded funds only and SSAC never filled, AC3 one evaluation start, AC4 fourteen logged
+  runs and no silent rerun, the gate rows, two-thirds of 1/N, a non-positive Sharpe failing
+  stability, seeded repeats, the lookahead check, and that it catches signals peeking five days
+  ahead), `tests/research/test_validation.py` (27). Process slip: the runner was written before
+  its tests; each test was then checked against the behaviour it names. Contract 7 exempts
+  the one edge `research.run_backtest -> tradingbot.backtest.engine` (owner decision).
 - 2026-11-29 development data received and verified (hashes, rows, dates; no hold-out).
 
 ## Outcome
