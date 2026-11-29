@@ -69,6 +69,8 @@ elif cmd == "run jobs execute":
         import time; time.sleep(30)
     sys.exit(0 if results[0] == "ok" else 1)
 elif cmd == "artifacts docker tags" and a[3] == "list":
+    if os.path.exists(path("tags_list_fails")):
+        sys.stderr.write("ERROR: PERMISSION_DENIED\n"); sys.exit(1)
     print(read("tags"))
 elif cmd == "artifacts docker tags" and os.path.exists(path("tag_fails")):
     sys.exit(1)
@@ -225,13 +227,22 @@ def test_rollback_uses_the_newest_recorded_tag_for_its_env(fake: Path) -> None:
     (fake / "image").write_text(NEW)
     recorded(
         fake,
-        "previous-prod-20261128070000",
         "previous-prod-20261129102500",
+        "previous-prod-20261128070000",
         "previous-staging-20261130000000",
         "previous-prod",
     )
     assert run(fake, "cloudrun-job-rollback.sh", "prod").returncode == 0
     assert [c for c in calls(fake) if "images describe" in c and ":previous-prod-20261129102500 " in c]
+
+
+def test_a_failed_tag_listing_stops_the_rollback_as_a_failure_not_as_nothing_recorded(fake: Path) -> None:
+    (fake / "image").write_text(NEW)
+    (fake / "tags_list_fails").write_text("")
+    result = run(fake, "cloudrun-job-rollback.sh", "prod")
+    assert result.returncode != 0 and "PERMISSION_DENIED" in result.stderr
+    assert "no previous-prod" not in result.stderr
+    assert (fake / "image").read_text() == NEW
 
 
 def test_rollback_never_uses_the_stale_fixed_tag(fake: Path) -> None:

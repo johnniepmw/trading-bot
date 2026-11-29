@@ -46,7 +46,7 @@ Option 2.
 - **The replaced image is tagged `previous-<env>-<UTC time>`** in Artifact Registry, a new
   tag per deploy (amended 2026-11-29: one fixed tag couldn't move, because moving a tag needs
   tag deletion, which the deployer lacks; see the postmortem). A deploy that can't record it
-  fails. `ops rollback` returns to the newest one and runs a `smoke` execution, going back
+  fails, and a failed staging record therefore blocks prod's deploy. `ops rollback` returns to the newest one and runs a `smoke` execution, going back
   if that fails. Naming an older
   digest skips the deploy's other checks, so only the owner may.
 - **The broken-deploy drill** is a `deploy` run with `drill: true`. After the normal staging

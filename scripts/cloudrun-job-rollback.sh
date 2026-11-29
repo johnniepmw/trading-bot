@@ -23,8 +23,8 @@ fi
 if [ -z "$target" ]; then
   # The newest previous-<env>-<UTC time> tag the deploy recorded. The old fixed previous-<env>
   # tag is never used: it stopped moving after the first deploy and names a stale image.
-  tag="$(gc artifacts docker tags list "$registry" --format='value(tag)' | sed 's|.*/||' \
-    | grep -E "^previous-${env}-[0-9]{14}$" | sort | tail -n 1 || true)"
+  tags="$(gc artifacts docker tags list "$registry" --format='value(tag)')"  # a failed read stops here
+  tag="$(sed 's|.*/||' <<<"$tags" | grep -E "^previous-${env}-[0-9]{14}$" | sort | tail -n 1 || true)"
   [ -n "$tag" ] || { echo "rollback: no previous-${env}-<time> image recorded; the owner can name a digest" >&2; exit 1; }
   digest="$(gc artifacts docker images describe "${registry}:${tag}" --format='value(image_summary.digest)')"
   [ -n "$digest" ] || { echo "rollback: ${tag} names no image" >&2; exit 1; }

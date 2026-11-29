@@ -106,7 +106,7 @@ checked=yes
 recorded=yes
 if [[ "$previous" == "${registry}@sha256:"* && "$previous" != "$image" ]]; then
   gc artifacts docker tags add "$previous" "${registry}:previous-${env}-$(date -u +%Y%m%d%H%M%S)" \
-    || recorded=no
+    || { recorded=no; echo "deploy: ROLLBACK TARGET NOT RECORDED for ${previous##*@} (the deploy will fail)" >&2; }
 fi
 echo "deploy: $job now runs ${image##*@}"
 

@@ -11,7 +11,8 @@ older image is the owner's call only.
    (phone: GitHub app → Actions → ops → Run workflow).
 2. Watch: `gh run watch $(gh run list --workflow ops.yml --limit 1 --json databaseId -q '.[0].databaseId')`.
    The job goes back to the newest image tagged `previous-prod-<time>` (the one before the
-   last deploy; the log names the tag)
+   last deploy; the log names the tag). If that deploy failed with `ROLLBACK TARGET NOT
+   RECORDED`, the newest tag is one deploy older: the owner names the digest the deploy printed
    and runs a `smoke` execution; if that fails, it returns to the image it had.
 3. Confirm: `make logs ENV=prod` (Cloud Logging, from your own machine) shows the smoke run.
 4. The next successful deploy from `main` replaces it, so fix forward with a PR (the
