@@ -121,3 +121,8 @@ didn't clear the bar (2.7% a year at 2x costs against 1/N's 5.3%; Sharpe 0.49 ag
 and one neighbour fell below the stability line. By the rules fixed beforehand, this strategy
 does not go to paper trading as validated; the hold-out stays closed. Any change to the rule
 is a new trial (`research/trial-log.md` holds these 14).
+
+Owner decisions, 2026-11-29: the demo bot keeps running and trades from 1 December as an
+engineering test of the machinery, not as paper trading of this strategy; and a new strategy
+trial is to be specified a priori (a new spec, approved before any run; the 14 trials here
+count against it in the Deflated Sharpe).
