@@ -41,7 +41,10 @@ markers = [
 
 [tool.mutmut]
 paths_to_mutate = ["src/tradingbot/domain/", "src/tradingbot/risk/"]
-tests_dir = ["tests/"]
+# Only the tests of the mutated code: mutmut copies just these into mutants/, and the other
+# suites import the rest of the app or read repo files (infra, docs) that aren't copied.
+tests_dir = ["tests/domain/", "tests/risk/"]
+also_copy = ["src/tradingbot/", "stack.mk", "pyproject.toml"]
 
 [dependency-groups]
 dev = [
