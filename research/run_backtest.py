@@ -432,7 +432,9 @@ def report(  # noqa: PLR0913 - the report's inputs
         "Conditions: the universe was chosen in 2026 from funds still trading (survivorship); 1/N pays",
         "no costs and never rebalances; the VAGP proxy is a once-a-day fund price (open equals close);",
         "the bootstrap's horizon is the evaluation window's length. Lookahead and corporate actions are",
-        "also covered by the engine's tests (tests/backtest/test_engine.py).",
+        "also covered by the engine's tests (tests/backtest/test_engine.py). Each trial runs from the series",
+        "start, so shorter averages may hold positions (and have paid for them) on the evaluation start,",
+        "while the 270-day average starts in cash; the statistics all start there.",
     ]
     return "\n".join(lines) + "\n"
 
