@@ -1,6 +1,6 @@
 # Strategy: long-or-cash trend (ADR-0015)
 
-Status: **spec frozen on merge, not yet run on real data.** Changing anything here after
+Status: **run on the development data 2026-11-29: NO-GO** (see Results). Changing anything here after
 results exist is a new trial and goes in `research/trial-log.md`.
 
 ## Hypothesis
@@ -101,3 +101,23 @@ How the gate above is read. Changing any of these after results exist is a new t
 9. **Fixed inputs**: £1,000 starting capital, Trading 212's 0.001 quantity step, cash earning
    nothing (Trading 212 paid no interest before 2023), bootstrap seed 20261129. Tooling:
    `research/run_backtest.py`; the data stays outside the repo (EODHD's terms).
+
+## Results: development data, 2026-11-29 — NO-GO
+Full report: [results/2026-11-29-development.md](results/2026-11-29-development.md) (summary
+statistics only; runner commit fbe1461, seed 20261129, 5,000 bootstrap samples). Window
+2015-07-31 to 2022-12-30 (7.4 years), 2x costs.
+
+| Step | Result |
+|---|---|
+| Lookahead check on the data | pass |
+| Stability (every neighbour at least 75% of the base Sharpe) | **fail**: the 5% volatility target reached 71% (sma150 121%, sma180 108%, sma240 111%, sma270 98%, vol15 97%) |
+| 1. Sharpe above 0.5 and Deflated Sharpe above 0.90 | **fail**: Sharpe 0.49; DSR 0.854 (7 configurations), 0.834 (14 runs) |
+| 2. 95th-percentile simulated maximum drawdown at most 20% | pass: 18.8% |
+| 3. Maximum drawdown at most two-thirds of 1/N's | pass: 9.0% against 15.9% (limit 10.6%) |
+| 4. Hold-out | not run: a failed step stops the pipeline (gate interpretation 4) |
+
+What it says: the drawdown claim held (9.0% against 1/N's 15.9%), but the return after costs
+didn't clear the bar (2.7% a year at 2x costs against 1/N's 5.3%; Sharpe 0.49 against 0.65),
+and one neighbour fell below the stability line. By the rules fixed beforehand, this strategy
+does not go to paper trading as validated; the hold-out stays closed. Any change to the rule
+is a new trial (`research/trial-log.md` holds these 14).
