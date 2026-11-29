@@ -1,6 +1,6 @@
 # Phase 1 step 8b: the backtest on real data, validation and the gate
 
-- **Status**: active (plan revised after the architect's review; owner answered the gate questions)
+- **Status**: run 2026-11-29: NO-GO on the development data (stability and criterion 1 failed); hold-out closed; owner decision on what next
 - **Branch / PR**: ccr-d0003009-0e03lt / runner PR, then results PR
 - **Risk class**: standard for `research/` and docs; high if the circuit-breaker levels change (`risk/**`)
 - **Started**: 2026-11-29
@@ -108,5 +108,11 @@ with a gate recommendation. The hold-out is opened only after the owner's go-ahe
   passes); the engine tests are cited for one-day lookahead. Owner decision (2026-11-29):
   a final 5-year window ending on the last day, so all of 2022 is in a window (interpretation
   6 amended). Not taken: sharing `per_day_sharpe` with `validation._moments` (they match).
+
+- 2026-11-29 run on the verified development data (runner #89, commit fbe1461): NO-GO.
+  Stability failed (vol5 at 71% of the base Sharpe), criterion 1 failed (Sharpe 0.49, DSR
+  0.854/0.834); criteria 2 and 3 passed (bootstrap 95th-percentile drawdown 18.8%; maximum
+  drawdown 9.0% against 1/N's 15.9%). Lookahead check passed. Report in
+  `docs/strategies/results/2026-11-29-development.md`; 14 rows in `research/trial-log.md`.
 
 ## Outcome
