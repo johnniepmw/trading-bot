@@ -376,3 +376,83 @@ def test_a_ticker_quoted_under_two_currencies_rejects_that_buy_only() -> None:
     }
     decisions = review([buy("1"), buy("1", SGLN)], state(quotes=quotes))
     assert [d.reason for d in decisions] == ["rejected: ambiguous quote", "passed"]
+
+
+# --- gaps found by mutation testing (2026-11-29) ---------------------------------------
+def test_two_buys_of_one_fund_in_one_review_share_its_position_cap() -> None:
+    # 25% of £1,000 at £100 = 2.5 units in all, however the buys are split
+    first, second = review([buy("2"), buy("2")], state())
+    assert (approved_qty(first), approved_qty(second)) == (Decimal(2), Decimal("0.5"))
+
+
+def test_three_buys_of_one_fund_in_one_review_still_share_its_position_cap() -> None:
+    decisions = review([buy("1"), buy("1"), buy("1")], state())
+    assert [approved_qty(d) for d in decisions] == [Decimal(1), Decimal(1), Decimal("0.5")]
+
+
+def test_a_sell_of_a_fund_with_no_holding_record_is_rejected() -> None:
+    [d] = review([sell("1", SGLN)], state(holdings={VWRP: Decimal(0)}))
+    assert d.approved is None and d.reason == "rejected: nothing to sell"
+
+
+def test_selling_exactly_the_holding_is_exact_even_off_the_quantity_step() -> None:
+    [d] = review([sell("1.234567")], state(holdings={VWRP: Decimal("1.234567")}))
+    assert approved_qty(d) == Decimal("1.234567") and d.reason == "passed"
+
+
+def test_selling_more_than_held_is_shrunk_to_the_holding() -> None:
+    [d] = review([sell("5")], state(holdings={VWRP: Decimal(2)}))
+    assert approved_qty(d) == Decimal(2) and d.reason == "shrunk: to the holding"
+
+
+def test_a_positive_quote_below_one_pound_is_a_good_quote() -> None:
+    [d] = review([buy("100")], state(quotes={VWRP: gbp("0.5")}))
+    assert approved_qty(d) == Decimal(100)
+
+
+def test_a_buy_with_no_holding_record_is_rejected_and_keeps_its_order() -> None:
+    [d] = review([buy("1")], state(holdings={SGLN: Decimal(0)}))
+    assert (d.order, d.approved, d.reason) == (buy("1"), None, "rejected: no holding record")
+
+
+def test_an_order_exactly_at_its_cash_limit_but_off_the_step_is_shrunk_to_the_step() -> None:
+    # cash allows exactly 0.015 units at £100; the 0.01 step is what shrinks it, not cash
+    [d] = review([buy("0.015")], state(cash="1.5"))
+    assert approved_qty(d) == Decimal("0.01") and d.reason == "shrunk: to the quantity step"
+
+
+def test_when_cap_and_cash_allow_the_same_the_cap_is_named() -> None:
+    [d] = review([buy("4")], state(cash="250"))  # both allow exactly 2.5 units
+    assert approved_qty(d) == Decimal("2.5") and d.reason == "shrunk: to the position cap"
+
+
+def test_an_order_exactly_at_its_limit_that_rounds_to_nothing_is_below_the_step() -> None:
+    # cash allows 0.005 units at £100; the step is 0.01, so the order rounds to nothing
+    [d] = review([buy("0.005")], state(cash="0.5"))
+    assert d.reason == "rejected: below the quantity step"
+
+
+@pytest.mark.parametrize("name", ["equity", "cash", "high_water_mark", "day_start_equity"])
+def test_a_non_gbp_amount_is_refused_by_name(name: str) -> None:
+    amounts = {
+        "equity": gbp(1000),
+        "cash": gbp(1000),
+        "high_water_mark": gbp(1000),
+        "day_start_equity": gbp(1000),
+    }
+    amounts[name] = Money(Decimal(1000), Currency.USD)
+    with pytest.raises(CurrencyMismatchError, match=rf"^{name} must be in GBP"):
+        AccountState(**amounts, holdings={}, quotes={}, quantity_steps={})
+
+
+def test_an_impossible_amount_names_the_problem() -> None:
+    with pytest.raises(
+        ValueError, match=r"^impossible account state: non-positive equity or mark, or negative cash$"
+    ):
+        state(cash="-1")
+
+
+def test_a_ticker_under_two_currencies_names_the_problem() -> None:
+    twin = Instrument("VWRP", Currency.GBX)
+    with pytest.raises(ValueError, match=r"^impossible account state: a ticker appears under two currencies"):
+        state(holdings={VWRP: Decimal(0), twin: Decimal(0)})

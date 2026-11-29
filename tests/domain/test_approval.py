@@ -159,3 +159,25 @@ def test_it_cannot_be_rewrapped_mutated_or_subclassed() -> None:
         type("Mine", (ApprovedOrder,), {})
     assert copy.copy(approved) is approved  # copies are the same approved order
     assert copy.deepcopy(approved) is approved
+
+
+# --- gaps found by mutation testing (2026-11-29) ---------------------------------------
+def test_wrapping_something_other_than_an_order_names_its_type() -> None:
+    with pytest.raises(TypeError, match=r"^ApprovedOrder wraps an Order, got str$"):
+        ApprovedOrder("buy")  # type: ignore[arg-type]
+
+
+def test_subclassing_is_refused_with_a_clear_message() -> None:
+    with pytest.raises(TypeError, match=r"^ApprovedOrder cannot be subclassed$"):
+
+        class Sneaky(ApprovedOrder):  # type: ignore[misc]
+            pass
+
+
+def test_deleting_the_order_is_refused_with_a_clear_message() -> None:
+    with pytest.raises(AttributeError, match=r"^ApprovedOrder is immutable$"):
+        del ApprovedOrder(ORDER).order  # type: ignore[misc]
+
+
+def test_an_approval_hashes_like_its_order() -> None:
+    assert hash(ApprovedOrder(ORDER)) == hash(ORDER) != hash(ApprovedOrder(BIGGER))

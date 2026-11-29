@@ -85,3 +85,24 @@ def test_pence_to_pounds_is_exact_division_by_100(a: Decimal) -> None:
 def test_currency_must_be_a_currency_member(bad: object) -> None:
     with pytest.raises(TypeError, match="Currency"):
         Money(Decimal(1), bad)  # type: ignore[arg-type]
+
+
+# --- gaps found by mutation testing (2026-11-29) ---------------------------------------
+def test_equal_amounts_are_neither_less_nor_greater() -> None:
+    one, same = Money(Decimal(1), Currency.GBP), Money(Decimal("1.00"), Currency.GBP)
+    assert (one < same, one > same, one <= same, one >= same) == (False, False, True, True)
+
+
+def test_a_non_decimal_amount_names_its_type() -> None:
+    with pytest.raises(TypeError, match=r"^Money amount must be a Decimal, got float$"):
+        Money(1.0, Currency.GBP)  # type: ignore[arg-type]
+
+
+def test_scaling_by_a_non_decimal_names_its_type() -> None:
+    with pytest.raises(TypeError, match=r"^Money can only be scaled by a Decimal, got int$"):
+        Money(Decimal(1), Currency.GBP) * 2  # type: ignore[operator]
+
+
+def test_a_currency_without_a_rate_says_which() -> None:
+    with pytest.raises(CurrencyMismatchError, match=r"^no implicit conversion from USD to GBP$"):
+        Money(Decimal(1), Currency.USD).to_gbp()
