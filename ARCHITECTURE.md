@@ -28,7 +28,7 @@ alert. Phase 0 has the package skeleton, the `Money` type and a smoke entry poin
 | `docs/strategies` | one spec per strategy: hypothesis, parameters, validation, gate | change parameters after results without a trial-log entry |
 | `src/tradingbot/report` | the glance and the dashboard's pages (`page`: HTML, no scripts), built from figures the app reads from the ledger | do I/O, or import the ledger, brokers, execution or `app` (contract 8) |
 | `src/tradingbot/backtest` | day-by-day simulation sharing `strategy`, `portfolio` and `risk` with live code; own fill simulator (next open plus costs) | import `execution`, brokers or HTTP; be imported by the pure core |
-| `research/` | validation statistics (Sharpe, Deflated Sharpe, block bootstrap, rolling windows, 1/N benchmark, trial log, CSV loader); real data lives outside the repo (`research/data/` is gitignored) | be imported by `src` |
+| `research/` | validation statistics (Sharpe, Deflated Sharpe, block bootstrap, rolling windows, losing streaks, 1/N benchmark, trial log, CSV loader) and the backtest runner (`run_backtest.py`, Phase 1 step 8b); real data lives outside the repo (`research/data/` is gitignored) | be imported by `src` |
 | `tests/` | unit, property, e2e (`tests/e2e` runs the job entry point) | use real account data |
 | `scripts/phase0_api_check.py` | owner-run demo API check (stdlib only); its `Client` is also used by `t212_record.py`'s live mode | touch the live API itself |
 | `scripts/t212_record.py` | owner-run response-shape recorder: demo, except `--live-transactions`, which sends only `GET /history/transactions` to the live host (no redirects or proxies; a read-only key on the owner's machine) | send anything else to live, or any order |
@@ -54,6 +54,9 @@ contracts in `.importlinter`):
    risk cannot reach the order port (ADR-0016).
 6. `research` is analysed too (`root_packages`); 7 keeps it off the order path (no
    `execution`, brokers, `app` or `ApprovedOrder`), and the `ApprovedOrder` scan covers it.
+   One edge is exempt (owner, 2026-11-29): the backtest runner `research/run_backtest.py`
+   drives `tradingbot.backtest.engine`, whose simulator reaches `ApprovedOrder` only through
+   `risk.review` inside it.
 
 Contracts live in `.importlinter` (high risk; `make arch` names the file so no other
 file can shadow it). Contracts 3b–3d are allow-lists, so a new subpackage is covered

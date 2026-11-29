@@ -124,9 +124,14 @@ def _years_later(day: date, years: int) -> date:
         return date(day.year + years, 3, 1)
 
 
-def rolling_windows(days: Sequence[date], equity: Sequence[float], *, years: int = 5) -> list[Window]:
-    """Consecutive, non-overlapping windows of `years` years (parameters are fixed, so this is
-    sub-period analysis, not walk-forward refitting)."""
+def rolling_windows(
+    days: Sequence[date], equity: Sequence[float], *, years: int = 5, step_years: int | None = None
+) -> list[Window]:
+    """Windows of `years` years (parameters are fixed, so this is sub-period analysis, not
+    walk-forward refitting). Consecutive and non-overlapping by default; with `step_years`,
+    overlapping windows start at the first day and then every `step_years` after it."""
+    if step_years is not None:
+        return _stepped_windows(days, equity, years=years, step_years=step_years)
     windows, start = list[Window](), 0
     while True:
         first = days[start]
@@ -137,6 +142,98 @@ def rolling_windows(days: Sequence[date], equity: Sequence[float], *, years: int
         part = equity[start : end + 1]
         windows.append(Window(first, days[end], annual_sharpe(returns_of(part)), max_drawdown(part)))
         start = end
+
+
+def _stepped_windows(
+    days: Sequence[date], equity: Sequence[float], *, years: int, step_years: int
+) -> list[Window]:
+    windows, starts = list[Window](), [0]
+    while True:
+        target = _years_later(days[0], step_years * len(starts))
+        nxt = next((j for j in range(len(days)) if days[j] >= target), None)
+        if nxt is None:
+            break
+        starts.append(nxt)
+    for start in starts:
+        target = _years_later(days[start], years)
+        end = next((j for j in range(start, len(days)) if days[j] >= target), None)
+        if end is None:
+            break
+        part = equity[start : end + 1]
+        windows.append(Window(days[start], days[end], annual_sharpe(returns_of(part)), max_drawdown(part)))
+    return windows
+
+
+def window_ending(days: Sequence[date], equity: Sequence[float], *, years: int = 5) -> Window | None:
+    """The window of `years` years that ends on the last day (from the first day at least
+    `years` before it), or None when the history is shorter."""
+    target = _years_later(days[-1], -years)
+    start = next((j for j in reversed(range(len(days))) if days[j] <= target), None)
+    if start is None:
+        return None
+    part = equity[start:]
+    return Window(days[start], days[-1], annual_sharpe(returns_of(part)), max_drawdown(part))
+
+
+def monthly_returns(days: Sequence[date], equity: Sequence[float]) -> list[float]:
+    """Calendar-month returns: each month's last value against the previous month's last
+    value (the first month against the first value)."""
+    last: dict[tuple[int, int], float] = {}
+    for day, value in zip(days, equity, strict=True):
+        last[(day.year, day.month)] = value
+    values = [equity[0], *last.values()]
+    return returns_of(values)
+
+
+def longest_losing_run(returns: Sequence[float]) -> int:
+    """The most consecutive negative returns."""
+    best = run = 0
+    for r in returns:
+        run = run + 1 if r < 0 else 0
+        best = max(best, run)
+    return best
+
+
+def longest_under_water(values: Sequence[float]) -> int:
+    """The most consecutive periods spent below the previous peak."""
+    peak, best, run = -math.inf, 0, 0
+    for value in values:
+        if value >= peak:
+            peak, run = value, 0
+        else:
+            run += 1
+            best = max(best, run)
+    return best
+
+
+DAYS_PER_MONTH = 21  # a bootstrapped path has no dates: months are 21-day blocks
+
+
+def _quantile(values: list[int], q: float) -> int:
+    ordered = sorted(values)
+    return ordered[min(len(ordered) - 1, math.ceil(q * len(ordered)) - 1)]
+
+
+def streak_quantiles(
+    returns: Sequence[float], *, samples: int = 5000, seed: int = 0, mean_block: int = 20
+) -> dict[str, int]:
+    """Median and 95th percentile, across bootstrapped paths, of the longest run of losing
+    months (21-day blocks) and the longest time under water (days)."""
+    months, under = [], []
+    for path in stationary_bootstrap(returns, mean_block=mean_block, samples=samples, seed=seed):
+        values = list(itertools.accumulate(path, lambda v, r: v * (1 + r), initial=1.0))
+        blocks = [
+            math.prod(1 + r for r in path[i : i + DAYS_PER_MONTH]) - 1
+            for i in range(0, len(path), DAYS_PER_MONTH)
+        ]
+        months.append(longest_losing_run(blocks))
+        under.append(longest_under_water(values))
+    return {
+        "losing_months_median": _quantile(months, 0.5),
+        "losing_months_p95": _quantile(months, 0.95),
+        "under_water_median": _quantile(under, 0.5),
+        "under_water_p95": _quantile(under, 0.95),
+    }
 
 
 def buy_and_hold(history: Mapping[Instrument, Sequence[Bar]], initial: float) -> list[float]:
@@ -150,12 +247,27 @@ def buy_and_hold(history: Mapping[Instrument, Sequence[Bar]], initial: float) ->
     return [sum(shares[i] * c[d] for i, c in closes.items()) for d in common]
 
 
-def log_trial(path: Path, name: str, params: Mapping[str, object], *, sharpe: float, days: int) -> None:
-    """Append one trial to the trial log (its count feeds the Deflated Sharpe Ratio)."""
+def log_trial(  # noqa: PLR0913 - one trial's record
+    path: Path,
+    name: str,
+    params: Mapping[str, object],
+    *,
+    sharpe: float,
+    days: int,
+    config: str,
+    costs: str,
+    note: str = "",
+) -> None:
+    """Append one trial to the trial log (its count feeds the Deflated Sharpe Ratio). `config`
+    names the parameter set and `costs` the cost level, so the distinct configurations can be
+    counted mechanically; a rerun after a fix is a new row with its reason in `note`."""
     if not path.exists():
-        path.write_text("| trial | params | per-day sharpe | days |\n|---|---|---|---|\n")
+        path.write_text(
+            "| trial | config | costs | params | per-day sharpe | days | note |\n"
+            "|---|---|---|---|---|---|---|\n"
+        )
     with path.open("a") as log:
-        log.write(f"| {name} | {dict(params)} | {sharpe:.6f} | {days} |\n")
+        log.write(f"| {name} | {config} | {costs} | {dict(params)} | {sharpe:.6f} | {days} | {note} |\n")
 
 
 # Opens and closes must be adjusted the same way. A raw open next to an adjusted close is a

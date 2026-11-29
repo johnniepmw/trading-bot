@@ -86,6 +86,27 @@ with a gate recommendation. The hold-out is opened only after the owner's go-ahe
   check or a risk path).
 
 ## Progress log
+- 2026-11-29 runner built (step 1): `research/run_backtest.py`; `research/validation.py` gains
+  stepped windows, calendar-month returns, losing runs, time under water, bootstrap streak
+  quantiles and trial-log config/cost/note columns; the gate interpretations are in the spec.
+  Evidence: `tests/research/test_run_backtest.py` (19, on a synthetic export: AC1 refusals,
+  AC2 traded funds only and SSAC never filled, AC3 one evaluation start, AC4 fourteen logged
+  runs and no silent rerun, the gate rows, two-thirds of 1/N, a non-positive Sharpe failing
+  stability, seeded repeats, the lookahead check, and that it catches signals peeking five days
+  ahead), `tests/research/test_validation.py` (27). Process slip: the runner was written before
+  its tests; each test was then checked against the behaviour it names. Contract 7 exempts
+  the one edge `research.run_backtest -> tradingbot.backtest.engine` (owner decision).
 - 2026-11-29 development data received and verified (hashes, rows, dates; no hold-out).
+
+- Reviewer, round 1 on the runner: changes required, 1 blocking, fixed: the real-data
+  lookahead check is now a gate row (a failure is NO-GO). Taken: the runner refuses local
+  edits to `src/` or `research/` (so the report's commit names the code); no `--samples` flag
+  (the real run always uses 5,000); the report is written before the trial log; the report
+  states the series start, 1/N's first day, the logged row count and every risk reason;
+  stability, criterion 1 and criterion 3 are small functions with boundary tests (75%
+  exactly passes, Sharpe 0.5 fails, disagreeing DSR verdicts fail, two-thirds exactly
+  passes); the engine tests are cited for one-day lookahead. Owner decision (2026-11-29):
+  a final 5-year window ending on the last day, so all of 2022 is in a window (interpretation
+  6 amended). Not taken: sharing `per_day_sharpe` with `validation._moments` (they match).
 
 ## Outcome

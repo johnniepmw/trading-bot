@@ -15,10 +15,15 @@ from research.validation import (
     drawdown_quantile,
     load_bars_csv,
     log_trial,
+    longest_losing_run,
+    longest_under_water,
     max_drawdown,
+    monthly_returns,
     probabilistic_sharpe,
     rolling_windows,
     stationary_bootstrap,
+    streak_quantiles,
+    window_ending,
 )
 
 from tests.bars import bars
@@ -86,13 +91,58 @@ def test_buy_and_hold_splits_equally_on_the_first_common_day() -> None:
     assert curve == pytest.approx([1000.0, 500 * 1.1 + 500 * 0.9])
 
 
-def test_trials_are_appended_to_the_log(tmp_path: Path) -> None:
+def test_trials_are_appended_to_the_log_with_config_and_costs(tmp_path: Path) -> None:
     log = tmp_path / "trial-log.md"
-    log_trial(log, "base", {"sma_days": 210}, sharpe=0.61, days=5000)
-    log_trial(log, "sma150", {"sma_days": 150}, sharpe=0.55, days=5000)
+    log_trial(log, "base", {"sma_days": 210}, sharpe=0.61, days=5000, config="sma210-vol10", costs="2x")
+    log_trial(log, "sma150", {"sma_days": 150}, sharpe=0.55, days=5000, config="sma150-vol10", costs="1x")
     lines = log.read_text().splitlines()
-    assert lines[0].startswith("| trial |")
-    assert len([line for line in lines if line.startswith("| base") or line.startswith("| sma150")]) == 2
+    assert lines[0] == "| trial | config | costs | params | per-day sharpe | days | note |"
+    assert lines[2] == "| base | sma210-vol10 | 2x | {'sma_days': 210} | 0.610000 | 5000 |  |"
+    assert lines[3].startswith("| sma150 | sma150-vol10 | 1x |")
+
+
+def test_a_rerun_after_a_fix_is_a_new_row_with_its_reason(tmp_path: Path) -> None:
+    log = tmp_path / "trial-log.md"
+    log_trial(log, "base", {}, sharpe=0.6, days=10, config="c", costs="2x")
+    log_trial(log, "base", {}, sharpe=0.5, days=10, config="c", costs="2x", note="rerun: fixed X")
+    assert log.read_text().splitlines()[-1].endswith("| rerun: fixed X |")
+
+
+def test_overlapping_windows_step_a_year_from_the_start() -> None:
+    days = [date(2015, 4, 30), *[date(2015 + y, 12, 31) for y in range(8)]]
+    equity = [100.0 + i for i in range(len(days))]
+    windows = rolling_windows(days, equity, years=5, step_years=1)
+    assert [(w.start, w.end) for w in windows] == [
+        (date(2015, 4, 30), date(2020, 12, 31)),
+        (date(2016, 12, 31), date(2021, 12, 31)),
+        (date(2017, 12, 31), date(2022, 12, 31)),
+    ]
+
+
+def test_monthly_returns_compound_within_calendar_months() -> None:
+    days = [date(2020, 1, 30), date(2020, 1, 31), date(2020, 2, 3), date(2020, 2, 28), date(2020, 3, 2)]
+    equity = [100.0, 110.0, 99.0, 108.9, 108.9]
+    assert monthly_returns(days, equity) == pytest.approx([0.1, -0.01, 0.0])
+
+
+def test_the_longest_losing_run_counts_consecutive_losses() -> None:
+    assert longest_losing_run([0.1, -0.1, -0.2, 0.0, -0.1, -0.1, -0.1, 0.2]) == 3
+
+
+def test_time_under_water_counts_days_below_the_previous_peak() -> None:
+    # peak at day 1 (110); below it on days 2-4; back to 110 on day 5
+    assert longest_under_water([100.0, 110.0, 100.0, 105.0, 109.0, 110.0, 105.0]) == 3
+
+
+def test_streak_quantiles_are_seeded_and_use_21_day_months() -> None:
+    returns = [0.01, -0.02, 0.005] * 200
+    a = streak_quantiles(returns, samples=200, seed=7, mean_block=20)
+    assert a == streak_quantiles(returns, samples=200, seed=7, mean_block=20)
+    assert set(a) == {"losing_months_median", "losing_months_p95", "under_water_median", "under_water_p95"}
+    assert (
+        a["losing_months_median"] <= a["losing_months_p95"]
+        and a["under_water_median"] <= a["under_water_p95"]
+    )
 
 
 def test_csv_bars_are_loaded_and_validated(tmp_path: Path) -> None:
@@ -169,3 +219,13 @@ def test_csv_rows_in_another_currency_than_the_instrument_are_refused(tmp_path: 
     same = tmp_path / "gbp.csv"
     same.write_text("date,open,close,currency\n2020-01-02,100,101,GBP\n")
     assert [b.close for b in load_bars_csv(same, EQ)] == [101.0]
+
+
+def test_the_window_ending_on_the_last_day_starts_five_years_before_it() -> None:
+    days = [date(2015, 4, 30), *[date(2015 + y, 12, 31) for y in range(8)]]
+    window = window_ending(days, [100.0 + i for i in range(len(days))], years=5)
+    assert window is not None and (window.start, window.end) == (date(2017, 12, 31), date(2022, 12, 31))
+
+
+def test_no_window_ends_on_the_last_day_of_a_short_history() -> None:
+    assert window_ending([date(2020, 1, 1), date(2021, 1, 1)], [1.0, 2.0], years=5) is None

@@ -154,6 +154,11 @@ forbidden_modules =
     tradingbot.brokers
     tradingbot.app
     tradingbot.domain.approval
+# Owner decision, 2026-11-29: the 8b runner drives the backtest engine, which reaches
+# ApprovedOrder only through risk.review inside its own simulator. This one edge is exempt;
+# every other research module still can't reach the order path.
+ignore_imports =
+    research.run_backtest -> tradingbot.backtest.engine
 
 [importlinter:contract:report-pure]
 name = 8. report builds from figures it is given: no I/O, no ledger, broker, execution or app
