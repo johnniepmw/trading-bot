@@ -57,3 +57,14 @@ def test_limits_can_never_be_looser_than_the_ceilings(field: str, value: Decimal
 def test_limits_must_be_decimals() -> None:
     with pytest.raises(TypeError, match="Decimal"):
         Limits(daily_loss=0.02)  # type: ignore[arg-type]
+
+
+# --- gaps found by mutation testing (2026-11-29) ---------------------------------------
+def test_a_non_decimal_limit_names_the_field_and_its_type() -> None:
+    with pytest.raises(TypeError, match=r"^daily_loss must be a Decimal, got float$"):
+        Limits(daily_loss=0.02)  # type: ignore[arg-type]
+
+
+def test_halving_at_or_after_the_stop_says_so() -> None:
+    with pytest.raises(ValueError, match=r"^drawdown_halve must be below drawdown_stop$"):
+        Limits(drawdown_halve=Decimal("0.20"), drawdown_stop=Decimal("0.20"))

@@ -51,3 +51,18 @@ A test that passes and fails on the same commit is a bug.
 Factories or builders, not shared fixtures that many tests mutate. Each e2e test creates
 uniquely named data (prefix with the run ID) so tests can run in parallel against
 shared environments.
+
+## Equivalent mutants (mutation testing, `risk/` and `domain/`)
+Mutants that no input can tell apart from the code; they survive by design. Listed so a
+triage doesn't redo the analysis (2026-11-29: 578 mutants, 567 killed, these 11 left).
+- `domain.market.base_ticker`: `maxsplit` changes on `split("_")` and `split(".")` (×4): the
+  first segment is the same whatever the split limit; `len(code) >= 1` (×1): a lone `l` fails
+  the capitals check anyway.
+- `risk.review._price_and_step`: `or` → `and` and the "no quote" text (×3): unreachable, since
+  a missing quote or step always sets `problem` first.
+- `risk.review._buy`: `<=` → `<` on the final check (×1): at equality `_decide` returns
+  "passed" either way.
+- `risk.review._floor`: `<= 0` → `< 0` (×1): zero floors to zero; `rounding=None` (×1): review
+  runs in a context that rounds down, so the default is the same.
+A new survivor outside this list is a missing test: add one (risk-layer gaps start with a
+failing test) or add it here with the reason.

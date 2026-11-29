@@ -99,3 +99,52 @@ def test_traded_funds_are_not_the_benchmark(ticker: str) -> None:
     from tradingbot.domain.market import is_benchmark_only  # noqa: PLC0415
 
     assert not is_benchmark_only(ticker)
+
+
+# --- gaps found by mutation testing (2026-11-29) ---------------------------------------
+@pytest.mark.parametrize(
+    ("ticker", "base"),
+    [
+        ("SSAC.L.X", "SSAC"),  # only the first segment counts
+        ("SSACl_EQ_X", "SSAC"),
+        ("Xl_EQ", "X"),  # a one-letter code keeps the London mark rule
+        ("Ssacl", "SSACL"),  # the mark needs an all-capitals code before it
+        ("SSAcl", "SSACL"),
+    ],
+)
+def test_base_ticker_edge_cases(ticker: str, base: str) -> None:
+    from tradingbot.domain.market import base_ticker  # noqa: PLC0415
+
+    assert base_ticker(ticker) == base
+
+
+@pytest.mark.parametrize(("field", "kwargs"), [("bar open", {"open": 0.0}), ("bar close", {"close": 0.0})])
+def test_a_bad_bar_price_names_the_field(field: str, kwargs: dict[str, float]) -> None:
+    values = {"open": 1.0, "close": 1.0} | kwargs
+    with pytest.raises(ValueError, match=rf"^{field} price must be positive"):
+        Bar(VWRP, date(2024, 1, 2), **values)
+
+
+def test_a_bad_price_for_money_names_the_instrument_field() -> None:
+    with pytest.raises(ValueError, match=r"^instrument price must be positive"):
+        price_money(VWRP, -1.0)
+
+
+def test_a_negative_position_names_the_field() -> None:
+    with pytest.raises(ValueError, match=r"^position quantity must not be negative"):
+        Position(VWRP, Decimal(-1))
+
+
+def test_a_non_decimal_quantity_names_the_field_and_its_type() -> None:
+    with pytest.raises(TypeError, match=r"^position quantity must be a Decimal, got float$"):
+        Position(VWRP, 1.0)  # type: ignore[arg-type]
+
+
+def test_a_non_positive_order_names_the_field() -> None:
+    with pytest.raises(ValueError, match=r"^order quantity must be positive"):
+        Order(VWRP, Side.BUY, Decimal(0))
+
+
+def test_a_non_decimal_order_quantity_names_the_field() -> None:
+    with pytest.raises(TypeError, match=r"^order quantity must be a Decimal, got int$"):
+        Order(VWRP, Side.BUY, 1)  # type: ignore[arg-type]
