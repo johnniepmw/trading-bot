@@ -1,6 +1,6 @@
 # Phase 1 step 8b: the backtest on real data, validation and the gate
 
-- **Status**: active (plan; architect review pending)
+- **Status**: active (plan revised after the architect's review; owner answered the gate questions)
 - **Branch / PR**: ccr-d0003009-0e03lt / runner PR, then results PR
 - **Risk class**: standard for `research/` and docs; high if the circuit-breaker levels change (`risk/**`)
 - **Started**: 2026-11-29
@@ -18,47 +18,72 @@ with a gate recommendation. The hold-out is opened only after the owner's go-ahe
   repo is public (ADR-0014). The runner takes a folder path; only derived statistics are
   committed. The owner keeps `history-dev.tgz`; a new session needs it uploaded again.
 
+## Gate interpretations (owner, 2026-11-29, before any results; written into the spec in the runner PR)
+1. **"Full history" is the evaluation window**: every series trimmed to start 2014-06-09
+   (EMIM's first day, so all seven funds exist); statistics from the **evaluation start**, the
+   first month end on which every traded fund has 270 closes (the longest neighbour's
+   average), to 2022-12-30, for all trials and for 1/N alike. Earlier history is not used
+   (this also drops three of the four accepted manifest problems: VWRL 2013, IGLT and INXG
+   2009). Final; not revisited after results.
+2. **"Clearly below"**: the strategy's maximum drawdown is at most two-thirds of 1/N's.
+3. **Cost level**: gate criteria 1–3, the stability rule, the windows and the bootstrap all
+   use the **2x-cost** run; the 1x run is reported for information.
+4. **A failed step stops the pipeline**: a failed stability rule (any neighbour under 75% of
+   the base Sharpe, or a base Sharpe at or below zero) or any failed gate criterion means a
+   no-go recommendation and the hold-out stays closed.
+5. **Hold-out (criterion 4), later, once**: one continuous run over development plus hold-out,
+   statistics from the first session of 2023, cash at 0% as in the base case, compared with
+   the worst development 5-year window. One look, logged as a trial.
+6. **5-year windows** overlap, stepped yearly from the evaluation start (about 2015–20,
+   2016–21, 2017–22), so 2022 is inside at least one.
+7. **Deflated Sharpe trial set**: the seven distinct configurations (base and six
+   neighbours) at 2x costs. The 14-row figure (with 1x) is reported too; if the two verdicts
+   differ, the gate fails.
+8. **Losing streaks**: the longest run of losing calendar months and the longest time under
+   water (trading days), each as median and 95th percentile across bootstrap paths.
+
 ## Acceptance criteria
 | # | Criterion (observable, pass/fail) | Evidence |
 |---|---|---|
-| AC1 | `research/run_backtest.py --data <dir>` refuses a folder whose files don't match the manifest's hashes, or that contains a `holdout/` folder or any date on or after `hold_out_start` | tests on fake data |
-| AC2 | It runs the base trial (spec parameters, 1x costs) and the 2x-cost run on the evaluation window (Decision 1), with the 1/N buy-and-hold benchmark over the same dates | tests on fake data; the results table |
-| AC3 | Every trial is appended to `research/trial-log.md` (name, parameters, per-day Sharpe, days): base, 2x costs, and the six stability neighbours (averages of 150, 180, 240, 270 days; volatility targets 5% and 15%), each also at 2x costs | the log |
-| AC4 | The report gives, for the base and 2x-cost runs: CAGR, volatility, Sharpe, Deflated Sharpe (for the logged trial count), maximum drawdown, the strategy's drawdown against 1/N's, 5-year rolling windows (worst window's Sharpe and drawdown), turnover and costs; and the bootstrap (5,000 resamples, mean block 20 days, fixed seed) 95th-percentile maximum drawdown and losing-streak distribution | report, reproducible from the seed |
-| AC5 | The stability rule: each neighbour reaches at least 75% of the base Sharpe, or the report says the choice looks curve-fit | report |
-| AC6 | The gate table: criteria 1–3 pass or fail with the numbers; criterion 4 marked "needs the hold-out" | `docs/strategies/trend-long-or-cash.md` results section |
-| AC7 | The circuit-breaker comparison: the bootstrap's drawdown percentiles against the risk layer's 10% (halve) and 20% (no new buys) levels, with a recommendation. Any change to `risk/` is a separate high-risk PR for the owner | report |
-| AC8 | No account data anywhere; market-data statistics only | review |
+| AC1 | The runner refuses: files that don't match the manifest's hashes, CSVs not in the manifest, a `holdout/` folder, any date on or after `hold_out_start`, or a manifest whose `hold_out_start` differs from `research/universe.toml`'s | tests on fake data |
+| AC2 | Only `role = "trade"` funds (seven) enter the engine and the 1/N benchmark; SSAC never does | test: seven instruments, no SSAC fills |
+| AC3 | All 14 runs (base and six neighbours, at 1x and 2x) and 1/N are measured from the same evaluation start; warm-up days never enter statistics or the bootstrap | tests |
+| AC4 | Every run appends a row to `research/trial-log.md` with config and cost columns; a rerun after a fix is a new row with its reason | test; the log |
+| AC5 | The report gives, per gate run: CAGR, volatility, Sharpe, Deflated Sharpe (both counts), maximum drawdown and the ratio to 1/N's, the overlapping 5-year windows, turnover and costs; the bootstrap (5,000 resamples, mean block 20 days, fixed seed) 95th-percentile drawdown and the losing-streak statistics; how often the risk layer cut or refused orders; reproducibility (runner commit, manifest SHA-256, seed) | report |
+| AC6 | Step 5's checks: lookahead and corporate actions cite the engine tests, plus one real-data check that a run on data cut at a mid-window month end makes the same decisions and fills up to that day; survivorship stated (universe chosen in 2026 from live funds) | report |
+| AC7 | The gate table: criteria 1–3 pass or fail by the rules above; criterion 4 "needs the hold-out"; the circuit-breaker comparison with the 10% and 20% levels, noting whether the stops bound in history (any `risk/` change is a separate high-risk PR) | spec results section |
+| AC8 | Only summary statistics are committed: no daily equity or price series (EODHD's terms; ADR-0014) and no account data | review |
 
-## Decisions (defaults; the owner can overrule)
-1. **Evaluation window: from mid-2014, all seven funds.** All seven have data from
-   2014-06-09 (EMIM). The runner trims every series to start there, so the first month end
-   with 210 closes for every fund (about March 2015) is the first signal, and statistics run
-   from that day to 2022-12-30 (about 7¾ years). Reason: before 2014 most sleeves would sit
-   in cash for lack of data, so those years would measure a different, mostly-cash portfolio,
-   and 1/N can't be compared over them. Alternative (logged as an extra trial, not the gate
-   run): full history from 2006 with the sleeves that existed. Consequence: only about three
-   5-year windows, and fewer independent years for the statistics; the report says so.
-2. **Cash earns nothing in the gate run**, as the spec's base case. The spec's second run
-   credits Trading 212's interest rate, but Trading 212 paid none before 2023, so there is no
-   published history for this window. It's skipped, and the report states it.
-3. **Starting capital £1,000**, the real account size, with Trading 212's 0.001 quantity
-   step, so rounding and costs are at the real scale.
-4. **Bootstrap seed fixed** and recorded, so the numbers reproduce.
+## Decisions
+- The data never enters the repo (EODHD's terms; public repo). The runner takes a folder.
+- Cash earns nothing: Trading 212 paid no interest before 2023, so the spec's interest run
+  equals the base run over this window. Sharpe over Bank Rate may be shown for information.
+- £1,000 starting capital, Trading 212's 0.001 quantity step.
+- Conditions stated in the report: the bootstrap horizon is the evaluation length; 1/N pays
+  no costs and never rebalances; the VAGP proxy is a once-a-day fund price (open = close);
+  the quantity step and currencies come from the API check and the manifest.
 
 ## Non-goals
-- Opening the hold-out (gate criterion 4): only after the owner's go-ahead on these results.
-- Tuning anything: the parameters are frozen; neighbours are logged trials, never adopted.
-- Changing risk limits in this PR.
+- Opening the hold-out: only after the owner's go-ahead on these results.
+- Tuning: parameters are frozen; neighbours are logged trials, never adopted.
+- Changing risk limits here.
 
 ## Plan
-1. Runner: `research/run_backtest.py` (load and verify the folder, trim, run trials, write
-   the report and trial log), test-first on synthetic data. Check: `make check`.
-2. Reviewer, PR (standard risk), merge.
-3. Run it here on the verified data; write the results into the strategy spec and the
-   trial log. Results PR with the gate table and the circuit-breaker comparison.
-4. Owner: gate decision on the development results; if go, the hold-out run (a new upload
-   of `holdout/` only then; it needs the development file too, for the 210-day warm-up).
+1. Runner PR, test-first: `research/run_backtest.py`; `rolling_windows` gains a step;
+   losing-streak statistics in `research/validation.py`; trial-log columns; the gate
+   interpretations above written into `docs/strategies/trend-long-or-cash.md`. Tests per AC
+   (AC1–AC6). Check: `make check`; reviewer.
+2. Merge, then run here on the verified data; results PR (spec results section, trial log).
+3. Owner: gate decision; if go, the hold-out run per interpretation 5.
+
+## Review
+- Architect, round 1: revise, 6 blocking, all taken: overlapping windows (the non-overlapping
+  ones gave one window and missed 2022); one evaluation start for every run and 1/N; gate
+  interpretations fixed before results (owner answered four, 2026-11-29); the Deflated
+  Sharpe trial set; SSAC kept out; step 5's checks and the losing-streak definition.
+  Suggestions taken: report whether the stops bound, state the conditions, record
+  reproducibility, commit summaries only. Later: protect `research/trial-log.md` (append-only
+  check or a risk path).
 
 ## Progress log
 - 2026-11-29 development data received and verified (hashes, rows, dates; no hold-out).
