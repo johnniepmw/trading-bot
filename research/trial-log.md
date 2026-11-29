@@ -14,3 +14,17 @@
 | vol5 | sma210-vol5 | 1x | {'sma_days': 210, 'vol_target': 0.05} | 0.026675 | 1878 |  |
 | vol15 | sma210-vol15 | 2x | {'sma_days': 210, 'vol_target': 0.15} | 0.029888 | 1878 |  |
 | vol15 | sma210-vol15 | 1x | {'sma_days': 210, 'vol_target': 0.15} | 0.033779 | 1878 |  |
+| t2-base | sma210-vol10-q | 2x | {'sma_days': 210, 'vol_target': 0.1} | 0.029042 | 1878 |  |
+| t2-base | sma210-vol10-q | 1x | {'sma_days': 210, 'vol_target': 0.1} | 0.030656 | 1878 |  |
+| t2-sma150 | sma150-vol10-q | 2x | {'sma_days': 150, 'vol_target': 0.1} | 0.028709 | 1878 |  |
+| t2-sma150 | sma150-vol10-q | 1x | {'sma_days': 150, 'vol_target': 0.1} | 0.030449 | 1878 |  |
+| t2-sma180 | sma180-vol10-q | 2x | {'sma_days': 180, 'vol_target': 0.1} | 0.032860 | 1878 |  |
+| t2-sma180 | sma180-vol10-q | 1x | {'sma_days': 180, 'vol_target': 0.1} | 0.034372 | 1878 |  |
+| t2-sma240 | sma240-vol10-q | 2x | {'sma_days': 240, 'vol_target': 0.1} | 0.029930 | 1878 |  |
+| t2-sma240 | sma240-vol10-q | 1x | {'sma_days': 240, 'vol_target': 0.1} | 0.031386 | 1878 |  |
+| t2-sma270 | sma270-vol10-q | 2x | {'sma_days': 270, 'vol_target': 0.1} | 0.027242 | 1878 |  |
+| t2-sma270 | sma270-vol10-q | 1x | {'sma_days': 270, 'vol_target': 0.1} | 0.028752 | 1878 |  |
+| t2-vol5 | sma210-vol5-q | 2x | {'sma_days': 210, 'vol_target': 0.05} | 0.022815 | 1878 |  |
+| t2-vol5 | sma210-vol5-q | 1x | {'sma_days': 210, 'vol_target': 0.05} | 0.024988 | 1878 |  |
+| t2-vol15 | sma210-vol15-q | 2x | {'sma_days': 210, 'vol_target': 0.15} | 0.029042 | 1878 |  |
+| t2-vol15 | sma210-vol15-q | 1x | {'sma_days': 210, 'vol_target': 0.15} | 0.030656 | 1878 |  |

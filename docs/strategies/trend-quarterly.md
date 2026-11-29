@@ -1,6 +1,6 @@
 # Strategy trial 2: trial 1's rule, acted on at quarter ends
 
-Status: **approved by the owner and frozen 2026-11-29 (#92); not yet run.** Changing anything here
+Status: **approved and frozen 2026-11-29 (#92); run on the development data 2026-11-29: NO-GO** (see Results). Changing anything here
 after results exist is a new trial and goes in `research/trial-log.md`.
 
 ## Why this trial, stated honestly
@@ -72,3 +72,22 @@ quarterly signal dates in its own reviewed PR, with an ADR superseding ADR-0015'
 signal date, before Phase 3's paper period starts.
 
 Runner: `PYTHONPATH=src uv run python -m research.run_backtest --trial 2 --data <folder> --report <file>`.
+
+## Results: development data, 2026-11-29 — NO-GO
+Full report: [results/2026-11-29-development-trial2.md](results/2026-11-29-development-trial2.md)
+(runner commit a236bcf, the pinned export, seed 20261129). Window 2015-07-31 to 2022-12-30,
+2x costs.
+
+| Step | Trial 2 | Trial 1 |
+|---|---|---|
+| Lookahead check | pass | pass |
+| Stability | pass (lowest: vol5 at 79%) | fail (vol5 at 71%) |
+| 1. Sharpe above 0.5, Deflated Sharpe above 0.90 | **fail**: 0.46; 0.827 (14 configurations), 0.805 (28 runs) | fail: 0.49; 0.854 |
+| 2. 95th-percentile simulated drawdown at most 20% | **fail**: 22.8% | pass: 18.8% |
+| 3. Drawdown at most two-thirds of 1/N's | **fail**: 12.0% against 15.9% (limit 10.6%) | pass: 9.0% |
+| Turnover; costs (information) | 106% a year; £27.44 | 224% a year; £55.60 |
+
+What it says: acting quarterly halved the trading and its costs, as intended, but the return
+didn't rise (2.7% a year at 2x costs, as in trial 1) and slower exits deepened the falls
+(12.0% against 9.0%), so the drawdown criteria now fail as well. The return shortfall against
+1/N (5.3%) is the rule's, not its costs'. The hold-out stays closed.

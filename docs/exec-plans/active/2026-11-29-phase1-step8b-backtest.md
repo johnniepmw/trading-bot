@@ -1,6 +1,6 @@
 # Phase 1 step 8b: the backtest on real data, validation and the gate
 
-- **Status**: run 2026-11-29: NO-GO on the development data (stability and criterion 1 failed); hold-out closed; owner decision on what next
+- **Status**: trials 1 and 2 run 2026-11-29: both NO-GO on the development data; hold-out closed; owner decision on what next
 - **Branch / PR**: ccr-d0003009-0e03lt / runner PR, then results PR
 - **Risk class**: standard for `research/` and docs; high if the circuit-breaker levels change (`risk/**`)
 - **Started**: 2026-11-29
@@ -131,5 +131,11 @@ with a gate recommendation. The hold-out is opened only after the owner's go-ahe
   column" is met by the `trial` column's `t2-` prefix (configs end `-q`), which keeps trial 1's
   rows as they are. Noted, not changed: a trial 2 rerun would still count only trial 1's rows
   in the Deflated Sharpe (it needs `--rerun-reason`, and the spec allows one run).
+
+- 2026-11-29 trial 2 run on the pinned data (runner #93, commit a236bcf): NO-GO. Stability
+  passed; criterion 1 failed (Sharpe 0.46, DSR 0.827/0.805), criterion 2 failed (22.8%),
+  criterion 3 failed (12.0% against 1/N's 15.9%). Turnover halved (106% against 224%; costs
+  £27.44 against £55.60) without raising the return. Report in `docs/strategies/results/
+  2026-11-29-development-trial2.md`; 28 rows in `research/trial-log.md`.
 
 ## Outcome
