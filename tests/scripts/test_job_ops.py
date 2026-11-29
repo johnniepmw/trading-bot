@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from datetime import UTC, datetime, timedelta
@@ -67,6 +68,10 @@ elif cmd == "run jobs execute":
     if results[0] == "hang":
         import time; time.sleep(30)
     sys.exit(0 if results[0] == "ok" else 1)
+elif cmd == "artifacts docker tags" and a[3] == "list":
+    if os.path.exists(path("tags_list_fails")):
+        sys.stderr.write("ERROR: PERMISSION_DENIED\n"); sys.exit(1)
+    print(read("tags"))
 elif cmd == "artifacts docker tags" and os.path.exists(path("tag_fails")):
     sys.exit(1)
 elif cmd == "artifacts docker images":
@@ -144,12 +149,11 @@ def test_a_staging_deploy_changes_only_the_image_and_runs_smoke(fake: Path) -> N
     assert "--args smoke --wait" in execution
 
 
-def test_a_deploy_records_the_replaced_image_for_rollback(fake: Path) -> None:
+def test_a_deploy_records_the_replaced_image_for_rollback_under_a_new_tag(fake: Path) -> None:
     run(fake, "cloudrun-job-deploy.sh", "staging", NEW)
-    assert (
-        f"artifacts docker tags add {OLD} {REPO}/trading-bot:previous-staging --project p --quiet"
-        in calls(fake)
-    )
+    tag = rf"{re.escape(REPO)}/trading-bot:previous-staging-\d{{14}}"
+    pattern = rf"artifacts docker tags add {re.escape(OLD)} {tag} --project p --quiet"
+    assert [c for c in calls(fake) if re.fullmatch(pattern, c)]
 
 
 def test_a_failed_check_rolls_the_job_back(fake: Path) -> None:
@@ -210,9 +214,57 @@ def test_staging_has_no_deploy_window(fake: Path) -> None:
 
 
 # --- rollback ---------------------------------------------------------------------------
+TAGS = "projects/p/locations/europe-west2/repositories/trading-bot/packages/trading-bot/tags/"
+
+
+def recorded(fake: Path, *tags: str) -> None:
+    """The deploy's recorded rollback tags, and the digest any described tag resolves to."""
+    (fake / "tags").write_text("\n".join(TAGS + t for t in tags))
+    (fake / "previous_digest").write_text("sha256:" + "a" * 64)
+
+
+def test_rollback_uses_the_newest_recorded_tag_for_its_env(fake: Path) -> None:
+    (fake / "image").write_text(NEW)
+    recorded(
+        fake,
+        "previous-prod-20261129102500",
+        "previous-prod-20261128070000",
+        "previous-staging-20261130000000",
+        "previous-prod",
+    )
+    assert run(fake, "cloudrun-job-rollback.sh", "prod").returncode == 0
+    assert [c for c in calls(fake) if "images describe" in c and ":previous-prod-20261129102500 " in c]
+
+
+def test_a_failed_tag_listing_stops_the_rollback_as_a_failure_not_as_nothing_recorded(fake: Path) -> None:
+    (fake / "image").write_text(NEW)
+    (fake / "tags_list_fails").write_text("")
+    result = run(fake, "cloudrun-job-rollback.sh", "prod")
+    assert result.returncode != 0 and "PERMISSION_DENIED" in result.stderr
+    assert "no previous-prod" not in result.stderr
+    assert (fake / "image").read_text() == NEW
+
+
+def test_rollback_skips_a_tag_dated_in_the_future_and_says_so(fake: Path) -> None:
+    (fake / "image").write_text(NEW)
+    recorded(fake, "previous-prod-99991231235959", "previous-prod-20261129102500")
+    result = run(fake, "cloudrun-job-rollback.sh", "prod")
+    assert result.returncode == 0, result.stderr
+    assert "ignoring previous-prod-99991231235959" in result.stderr
+    assert [c for c in calls(fake) if "images describe" in c and ":previous-prod-20261129102500 " in c]
+
+
+def test_rollback_never_uses_the_stale_fixed_tag(fake: Path) -> None:
+    (fake / "image").write_text(NEW)
+    recorded(fake, "previous-prod")
+    result = run(fake, "cloudrun-job-rollback.sh", "prod")
+    assert result.returncode == 1 and "no previous-prod-<time> image recorded" in result.stderr
+    assert (fake / "image").read_text() == NEW
+
+
 def test_rollback_returns_to_the_recorded_previous_image(fake: Path) -> None:
     (fake / "image").write_text(NEW)
-    (fake / "previous_digest").write_text("sha256:" + "a" * 64)
+    recorded(fake, "previous-prod-20261129102500")
     result = run(fake, "cloudrun-job-rollback.sh", "prod")
     assert result.returncode == 0, result.stderr
     assert (fake / "image").read_text() == OLD
@@ -309,17 +361,19 @@ def test_redeploying_the_same_image_keeps_the_rollback_target(fake: Path) -> Non
     assert not [c for c in calls(fake) if "tags add" in c]
 
 
-def test_a_failed_tag_after_a_good_check_is_only_a_warning(fake: Path) -> None:
+def test_a_failed_rollback_record_fails_the_deploy_after_the_dashboard_follows(fake: Path) -> None:
+    dashboard(fake)
     (fake / "tag_fails").write_text("")
     result = run(fake, "cloudrun-job-deploy.sh", "staging", NEW)
-    assert result.returncode == 0
-    assert (fake / "image").read_text() == NEW
-    assert "warning" in result.stderr
+    assert result.returncode == 1
+    assert "ROLLBACK TARGET NOT RECORDED" in result.stderr
+    assert (fake / "image").read_text() == NEW  # the checked image stays
+    assert (fake / "service_image").read_text() == NEW
 
 
 def test_a_rollback_whose_smoke_fails_goes_back(fake: Path) -> None:
     (fake / "image").write_text(NEW)
-    (fake / "previous_digest").write_text("sha256:" + "a" * 64)
+    recorded(fake, "previous-prod-20261129102500")
     (fake / "executions").write_text("fail")
     assert run(fake, "cloudrun-job-rollback.sh", "prod").returncode == 1
     assert (fake / "image").read_text() == NEW
@@ -405,7 +459,7 @@ def test_a_dashboard_failure_fails_the_deploy_but_leaves_the_job_on_its_new_imag
 
 def test_a_rollback_moves_the_dashboard_too(fake: Path) -> None:
     (fake / "image").write_text(NEW)
-    (fake / "previous_digest").write_text("sha256:" + "a" * 64)
+    recorded(fake, "previous-prod-20261129102500")
     dashboard(fake, "prod")
     assert run(fake, "cloudrun-job-rollback.sh", "prod").returncode == 0
     assert (fake / "service_image").read_text() == OLD
@@ -413,7 +467,7 @@ def test_a_rollback_moves_the_dashboard_too(fake: Path) -> None:
 
 def test_a_failed_dashboard_rollback_leaves_the_job_rolled_back(fake: Path) -> None:
     (fake / "image").write_text(NEW)
-    (fake / "previous_digest").write_text("sha256:" + "a" * 64)
+    recorded(fake, "previous-prod-20261129102500")
     dashboard(fake, "prod")
     (fake / "service_fails").write_text("")
     result = run(fake, "cloudrun-job-rollback.sh", "prod")
@@ -440,7 +494,7 @@ def test_a_dashboard_without_iap_keeps_its_placeholder(fake: Path) -> None:
 
 def test_a_rollback_skips_a_dashboard_it_cant_check(fake: Path) -> None:
     (fake / "image").write_text(NEW)
-    (fake / "previous_digest").write_text("sha256:" + "a" * 64)
+    recorded(fake, "previous-prod-20261129102500")
     (fake / "services_list_fails").write_text("")
     result = run(fake, "cloudrun-job-rollback.sh", "prod")
     assert result.returncode == 0
@@ -472,7 +526,7 @@ def test_a_public_dashboard_fails_the_deploy_loudly(fake: Path, file: str, conte
 
 def test_a_public_dashboard_fails_a_rollback_loudly(fake: Path) -> None:
     (fake / "image").write_text(NEW)
-    (fake / "previous_digest").write_text("sha256:" + "a" * 64)
+    recorded(fake, "previous-prod-20261129102500")
     dashboard(fake, "prod")
     (fake / "service_policy").write_text('{"bindings": [{"members": ["allUsers"]}]}')
     result = run(fake, "cloudrun-job-rollback.sh", "prod")

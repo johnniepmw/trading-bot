@@ -99,10 +99,19 @@ fi
 checked=yes
 
 # Remember the image we replaced, for `ops rollback` (only our own, and only a different one).
+# A new tag per deploy (previous-<env>-<UTC time>): creating a tag needs only the registry's
+# writer role, while moving one needs tag deletion, which the deployer doesn't have. A failed
+# record fails the deploy (after the dashboard follows), so a missing rollback target is never
+# silent (2026-11-29: the fixed tag had failed to move since the first deploy).
+recorded=yes
 if [[ "$previous" == "${registry}@sha256:"* && "$previous" != "$image" ]]; then
-  gc artifacts docker tags add "$previous" "${registry}:previous-${env}" \
-    || echo "deploy: warning: could not tag the previous image for rollback; name its digest instead" >&2
+  gc artifacts docker tags add "$previous" "${registry}:previous-${env}-$(date -u +%Y%m%d%H%M%S)" \
+    || { recorded=no; echo "deploy: ROLLBACK TARGET NOT RECORDED for ${previous##*@} (the deploy will fail)" >&2; }
 fi
 echo "deploy: $job now runs ${image##*@}"
 
 follow_dashboard "$image"
+if [ "$recorded" = no ]; then
+  echo "deploy: ROLLBACK TARGET NOT RECORDED: $job runs the new image, but \`ops rollback\` has no record of ${previous##*@}; the owner can name it" >&2
+  exit 1
+fi
