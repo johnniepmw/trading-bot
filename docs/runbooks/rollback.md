@@ -10,7 +10,8 @@ older image is the owner's call only.
 1. Trigger: `gh workflow run ops.yml -f action=rollback -f env=prod`
    (phone: GitHub app → Actions → ops → Run workflow).
 2. Watch: `gh run watch $(gh run list --workflow ops.yml --limit 1 --json databaseId -q '.[0].databaseId')`.
-   The job goes back to the image tagged `previous-prod` (the one before the last deploy)
+   The job goes back to the newest image tagged `previous-prod-<time>` (the one before the
+   last deploy; the log names the tag)
    and runs a `smoke` execution; if that fails, it returns to the image it had.
 3. Confirm: `make logs ENV=prod` (Cloud Logging, from your own machine) shows the smoke run.
 4. The next successful deploy from `main` replaces it, so fix forward with a PR (the

@@ -43,8 +43,11 @@ Option 2.
 - **The image has a fixed entrypoint** (`python -m tradingbot.app`), so the job's args
   choose the command.
 - **The deploy reads execution status only**, never logs or outputs.
-- **The replaced image is tagged `previous-<env>`** in Artifact Registry; `ops rollback`
-  returns to it and runs a `smoke` execution, going back if that fails. Naming an older
+- **The replaced image is tagged `previous-<env>-<UTC time>`** in Artifact Registry, a new
+  tag per deploy (amended 2026-11-29: one fixed tag couldn't move, because moving a tag needs
+  tag deletion, which the deployer lacks; see the postmortem). A deploy that can't record it
+  fails. `ops rollback` returns to the newest one and runs a `smoke` execution, going back
+  if that fails. Naming an older
   digest skips the deploy's other checks, so only the owner may.
 - **The broken-deploy drill** is a `deploy` run with `drill: true`. After the normal staging
   deploy it deploys a copy whose entrypoint exits with an error, and passes only if that

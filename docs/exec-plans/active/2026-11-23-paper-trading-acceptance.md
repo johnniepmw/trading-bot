@@ -99,4 +99,5 @@ each. You see an alert email for every adjustment.
 | 2026-11-23 | A5 | `setup --equity 1000.00` (execution trading-bot-prod-gbgms) | pass: "setup completed" |
 | 2026-11-23 | A6 | `run --dry-run` (execution trading-bot-prod-bzkld) | pass: account, positions and EODHD history read; first-buy prices from the latest close; October's month end skipped (closes not verified on the day), as designed |
 | 2026-11-25 | B1 | scheduled run, Wed 07:15 UTC (the owner's daily email) | pass: run completed, 0 orders sent, none open, equity and drawdown recorded, month-end preview shown; every glance line OK |
+| 2026-11-29 | D6 | `ops rollback` prod (run 46252124806), then `deploy` from main (run 46252277624) | **fail, found a bug**: the job went to a week-old image (smoke passed), the dashboard couldn't start on it and kept its revision; the redeploy restored both. The rollback tag had never moved since the first deploy (postmortem 2026-11-29). Fixed in the PR with the postmortem; D6 runs again after it deploys |
 | | | | |
