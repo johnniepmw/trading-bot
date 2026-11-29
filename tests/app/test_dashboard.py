@@ -10,6 +10,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from http import HTTPStatus
 from pathlib import Path
 
@@ -20,7 +21,9 @@ from tradingbot.app.dashboard import HEADERS, Dashboard, Response, make_server, 
 from tradingbot.app.remote_ledger import LEDGER_OBJECT, LOCK_OBJECT, MARK_OBJECT
 from tradingbot.app.storage import ObjectInfo, StorageError
 from tradingbot.config.load import load_config
-from tradingbot.ledger.store import Ledger
+from tradingbot.domain.market import Instrument, Side
+from tradingbot.domain.money import Currency, Money
+from tradingbot.ledger.store import DecisionRecord, Ledger
 
 SAME = {"sec-fetch-site": "same-origin"}
 
@@ -343,6 +346,24 @@ def test_a_run_that_died_gets_its_own_card(ran: Path) -> None:
     add_run(ran, None, None)  # no end, and no fresh lock: it died
     body = get(dashboard(ran, now=RUN_DAY + timedelta(days=1))).body
     assert "The last run did not finish" in body
+
+
+def test_a_dead_runs_unsent_orders_read_not_sent_on_the_month_end_card(ran: Path) -> None:
+    s = store(ran)
+    info = s.info("ledger", LEDGER_OBJECT)
+    assert info is not None
+    path = ran / "dead.sqlite"
+    path.write_bytes(s.read("ledger", LEDGER_OBJECT, info.generation))
+    led = Ledger.open(path)
+    led.start_run("dead", RUN_DAY + timedelta(hours=1), "v")  # no end record, no lock
+    vwrp = Instrument("VWRP", Currency.GBP)
+    gbp = Money(Decimal(100), Currency.GBP)
+    led.record_decisions("dead", [DecisionRecord(vwrp, Side.BUY, Decimal(1), Decimal(1), "passed", gbp)])
+    led.close()
+    s.write("ledger", LEDGER_OBJECT, path.read_bytes(), if_generation_match=info.generation)
+    body = get(dashboard(ran, now=RUN_DAY + timedelta(days=1))).body
+    assert "not sent" in body
+    assert "not sent yet (run in progress)" not in body
 
 
 def test_a_completed_run_has_no_incident_card(ran: Path) -> None:

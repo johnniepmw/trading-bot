@@ -99,6 +99,7 @@ class Dashboard:
                 if not runs:
                     return _unavailable("No runs yet")
                 latest = runs[-1]
+                in_progress = self._lock_held()  # one reading for the glance and the weekly view
                 calendar = TradingCalendar(self.config.holidays, until=self.config.calendar_until)
                 limits = Limits(**vars(self.config.limits))
                 facts = glance_input(
@@ -109,9 +110,9 @@ class Dashboard:
                     universe=self.config.universe,
                     limits=limits,
                     now=self.clock(),
-                    in_progress=self._lock_held(),
+                    in_progress=in_progress,
                 )
-                weekly = self._weekly(ledger, calendar, limits)
+                weekly = self._weekly(ledger, calendar, limits, in_progress)
             finally:
                 ledger.close()
         rows = [RunRow(r.started_at, r.outcome, r.reason) for r in reversed(runs[-RECENT_RUNS:])]
@@ -131,7 +132,9 @@ class Dashboard:
         )
         return Response(HTTPStatus.OK, page)
 
-    def _weekly(self, ledger: Ledger, calendar: TradingCalendar, limits: Limits) -> tuple[str, str] | None:
+    def _weekly(
+        self, ledger: Ledger, calendar: TradingCalendar, limits: Limits, in_progress: bool
+    ) -> tuple[str, str] | None:
         """The weekly view's HTML; if it can't be built or drawn, the page keeps the glance and
         the pause button."""
         today = self.clock().date()
@@ -142,6 +145,7 @@ class Dashboard:
                 universe=self.config.universe,
                 limits=limits,
                 next_month_end=calendar.next_month_end(today),
+                latest_in_progress=in_progress,
             )
             return weekly_html(figures) if figures else None
         except Exception:
