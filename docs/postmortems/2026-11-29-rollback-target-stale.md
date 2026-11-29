@@ -13,6 +13,8 @@
 ## Root cause
 The deploy recorded the replaced image by moving one fixed tag (`previous-<env>`). Moving a tag deletes it from the old image, which needs `artifactregistry.tags.delete`. The deployer has the registry's writer role, which can create tags but not delete them. So the tag was set once and never moved again, and rollback read a stale image.
 
+The dashboard revision's logs confirm the start failure: the startup probe on port 8080 failed (`HealthCheckContainerError`), as expected from an image older than the dashboard.
+
 ## Why the gates didn't catch it
 - The deploy treated a failed tag as a warning (a test asserted exactly that), so every deploy stayed green.
 - The tests use a fake `gcloud`, which can't know IAM. The only real rollback (staging, 23 Nov) ran when the tag was still fresh.
@@ -28,4 +30,4 @@ The deploy recorded the replaced image by moving one fixed tag (`previous-<env>`
 | A new tag per deploy (`previous-<env>-<UTC time>`): create only, no deletion needed | check | this PR |
 | A failed record fails the deploy (after the dashboard follows) instead of warning | check | this PR |
 | Rollback uses the newest timestamped tag and never the stale fixed one | test | this PR |
-| Re-run D6 on prod after this PR's deploy has recorded a fresh target | test (acceptance) | after merge |
+| Re-run D6 on prod after this PR's deploy has recorded a fresh target | test (acceptance) | done 2026-11-29: passed (acceptance log) |
