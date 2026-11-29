@@ -71,8 +71,15 @@ def run(  # noqa: PLR0913 - one run's facts
     return rid
 
 
-def facts(ledger: Ledger, today: date = DAY3):  # type: ignore[no-untyped-def]
-    return weekly_input(ledger, today=today, universe=UNIVERSE, limits=Limits(), next_month_end=MONTH_END)
+def facts(ledger: Ledger, today: date = DAY3, *, latest_in_progress: bool = False):  # type: ignore[no-untyped-def]
+    return weekly_input(
+        ledger,
+        today=today,
+        universe=UNIVERSE,
+        limits=Limits(),
+        next_month_end=MONTH_END,
+        latest_in_progress=latest_in_progress,
+    )
 
 
 def test_before_setup_there_is_no_weekly_view(tmp_path: Path) -> None:
@@ -356,6 +363,30 @@ def test_while_the_run_is_still_sending_unsent_orders_say_not_yet(ledger: Ledger
     ledger.record_decisions(
         "sending", [DecisionRecord(A, Side.BUY, Decimal("2"), Decimal("2"), "ok", gbp("100"))]
     )
-    w = facts(ledger)
+    w = facts(ledger, latest_in_progress=True)  # the run still holds the lock
     assert w is not None
     assert w.decisions[0].order == "not sent yet (run in progress)"
+
+
+def test_a_run_that_died_before_recording_its_end_says_not_sent(ledger: Ledger) -> None:
+    # no end record and no lock: it died (a timeout or crash), so its unsent orders never went
+    ledger.start_run("died", at(DAY1), "v")
+    ledger.record_equity(DAY1, gbp("1000"))
+    ledger.record_decisions(
+        "died", [DecisionRecord(A, Side.BUY, Decimal("2"), Decimal("2"), "ok", gbp("100"))]
+    )
+    w = facts(ledger, latest_in_progress=False)
+    assert w is not None
+    assert w.decisions[0].order == "not sent"
+
+
+def test_only_the_latest_run_can_be_in_progress(ledger: Ledger) -> None:
+    ledger.start_run("died", at(DAY1), "v")
+    ledger.record_equity(DAY1, gbp("1000"))
+    ledger.record_decisions(
+        "died", [DecisionRecord(A, Side.BUY, Decimal("2"), Decimal("2"), "ok", gbp("100"))]
+    )
+    run(ledger, DAY2, "1000", None)  # a later run, holding the lock now, made no decisions
+    w = facts(ledger, latest_in_progress=True)
+    assert w is not None
+    assert w.decisions[0].order == "not sent"

@@ -161,8 +161,13 @@ def _order_facts(ledger: Ledger, intent: Intent | None, approved: bool, finished
     )
 
 
-def _decisions(ledger: Ledger, runs: list[RunRecord]) -> tuple[date | None, list[DecisionRow]]:
+def _decisions(
+    ledger: Ledger, runs: list[RunRecord], latest_in_progress: bool
+) -> tuple[date | None, list[DecisionRow]]:
     for run in reversed(runs):
+        # Only the latest run, while it holds the lock, is still sending; a run with no end
+        # record otherwise died (a timeout or crash), so its unsent orders never went.
+        running = latest_in_progress and run is runs[-1] and run.outcome is None
         records = ledger.decisions(run.run_id)
         if records:
             signals = {s.instrument: s for s in ledger.run_signals(run.run_id)}
@@ -177,7 +182,7 @@ def _decisions(ledger: Ledger, runs: list[RunRecord]) -> tuple[date | None, list
                     ledger,
                     intents.get((d.instrument, d.side)),
                     approved=bool(d.approved_quantity),
-                    finished=run.outcome is not None,
+                    finished=not running,
                 )
                 price = d.quote.to_gbp().amount if d.quote else None
                 approved = (
@@ -214,16 +219,18 @@ def _changes(runs: list[RunRecord]) -> list[Change]:
     return out
 
 
-def weekly_input(
+def weekly_input(  # noqa: PLR0913 - the weekly view's inputs
     ledger: Ledger,
     *,
     today: date,
     universe: Mapping[Instrument, Decimal],
     limits: Limits,
     next_month_end: date,
+    latest_in_progress: bool,
 ) -> WeeklyInput | None:
     """None before setup (no seeded mark) or before the first run. Funds come from the latest
-    run that stored levels; held amounts only from that run's own snapshot."""
+    run that stored levels; held amounts only from that run's own snapshot.
+    `latest_in_progress`: the latest run still holds the lock (the dashboard's reading)."""
     seed = ledger.first_high_water_mark()
     runs = sorted(ledger.runs(), key=lambda r: r.started_at)
     if seed is None or not runs:
@@ -232,7 +239,7 @@ def weekly_input(
     funds = list(universe)
     latest = next((r.run_id for r in reversed(runs) if r.run_id in levels), None)
     preview_as_of = next((r.as_of for r in levels.get(latest or "", []) if r.instrument in universe), None)
-    decisions_day, decisions = _decisions(ledger, runs)
+    decisions_day, decisions = _decisions(ledger, runs, latest_in_progress)
     return WeeklyInput(
         values=_values(ledger, runs, levels, seed.amount, [i.ticker for i in funds]),
         seed=seed.amount,
