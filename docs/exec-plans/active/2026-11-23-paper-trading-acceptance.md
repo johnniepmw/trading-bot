@@ -11,6 +11,11 @@ setup. Each test has steps, the expected result and where the evidence goes. Not
 touches the live account (ADR-0009).
 
 ## Ground rules
+- **2026-11-29 (owner): an engineering test, not paper trading of a validated strategy.** The
+  strategy failed its backtest gate on the development data (`docs/strategies/results/
+  2026-11-29-development.md`), so trades from 1 December test the machinery (rebalance, fills,
+  fees, ledger, dashboard, alerts) and say nothing about the strategy. Phase 3's 90-day paper
+  period starts only once a strategy passes its gate.
 - Demo account only. Prod's `operator` secret stays `__unset__` (paper) throughout.
 - Account figures (cash, positions, orders) stay in Cloud Logging, the ledger and this
   chat; evidence in the repo names runs, kinds and outcomes, never amounts (ADR-0014).
