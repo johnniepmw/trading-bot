@@ -74,3 +74,29 @@ hold-out is only a sanity check. Paper trading may start only if, with 2x costs:
 4. the hold-out Sharpe and drawdown are no worse than the worst 5-year window of the
    development period.
 Real money is a separate owner decision (Phase 4).
+
+## Gate interpretations (owner, 2026-11-29, fixed before any results exist)
+How the gate above is read. Changing any of these after results exist is a new trial.
+1. **"Full history" is the evaluation window.** Every series starts on 2014-06-09, the first
+   day all seven traded funds have data; statistics run from the first month end on which
+   every fund has 270 closes (the longest neighbour's average) to 2022-12-30, for every trial
+   and for 1/N. Earlier history is not used.
+2. **"Clearly below"**: the strategy's maximum drawdown is at most two-thirds of 1/N's.
+3. **Cost level**: criteria 1–3, the stability rule, the windows and the bootstrap use the
+   2x-cost run; the 1x run is reported for information.
+4. **A failed step stops the pipeline**: a failed stability rule (any neighbour under 75% of
+   the base Sharpe, or a base Sharpe at or below zero) or a failed criterion means no-go, and
+   the hold-out stays closed.
+5. **Hold-out (criterion 4), once**: one continuous run over development plus hold-out,
+   statistics from the first session of 2023, cash at 0%, compared with the worst development
+   5-year window. One look, logged as a trial.
+6. **5-year windows** overlap, stepped yearly from the evaluation start.
+7. **Deflated Sharpe**: the trial set is the seven distinct configurations (base and six
+   neighbours) at 2x costs; the 14-run figure (with 1x) is reported too, and if the two
+   verdicts differ the criterion fails.
+8. **Losing streaks**: the longest run of losing calendar months and the longest time under
+   water (trading days); across bootstrap paths, months are 21-day blocks, each given as
+   median and 95th percentile.
+9. **Fixed inputs**: £1,000 starting capital, Trading 212's 0.001 quantity step, cash earning
+   nothing (Trading 212 paid no interest before 2023), bootstrap seed 20261129. Tooling:
+   `research/run_backtest.py`; the data stays outside the repo (EODHD's terms).
