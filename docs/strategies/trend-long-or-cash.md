@@ -90,7 +90,8 @@ How the gate above is read. Changing any of these after results exist is a new t
 5. **Hold-out (criterion 4), once**: one continuous run over development plus hold-out,
    statistics from the first session of 2023, cash at 0%, compared with the worst development
    5-year window. One look, logged as a trial.
-6. **5-year windows** overlap, stepped yearly from the evaluation start.
+6. **5-year windows** overlap, stepped yearly from the evaluation start, plus one ending on
+   the last day (2022-12-30), so all of 2022 is inside a window.
 7. **Deflated Sharpe**: the trial set is the seven distinct configurations (base and six
    neighbours) at 2x costs; the 14-run figure (with 1x) is reported too, and if the two
    verdicts differ the criterion fails.

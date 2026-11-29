@@ -23,6 +23,7 @@ from research.validation import (
     rolling_windows,
     stationary_bootstrap,
     streak_quantiles,
+    window_ending,
 )
 
 from tests.bars import bars
@@ -218,3 +219,13 @@ def test_csv_rows_in_another_currency_than_the_instrument_are_refused(tmp_path: 
     same = tmp_path / "gbp.csv"
     same.write_text("date,open,close,currency\n2020-01-02,100,101,GBP\n")
     assert [b.close for b in load_bars_csv(same, EQ)] == [101.0]
+
+
+def test_the_window_ending_on_the_last_day_starts_five_years_before_it() -> None:
+    days = [date(2015, 4, 30), *[date(2015 + y, 12, 31) for y in range(8)]]
+    window = window_ending(days, [100.0 + i for i in range(len(days))], years=5)
+    assert window is not None and (window.start, window.end) == (date(2017, 12, 31), date(2022, 12, 31))
+
+
+def test_no_window_ends_on_the_last_day_of_a_short_history() -> None:
+    assert window_ending([date(2020, 1, 1), date(2021, 1, 1)], [1.0, 2.0], years=5) is None

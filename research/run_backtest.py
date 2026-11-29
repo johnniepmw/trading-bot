@@ -21,6 +21,7 @@ import statistics
 import subprocess
 import sys
 import tomllib
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -43,6 +44,7 @@ from research.validation import (
     returns_of,
     rolling_windows,
     streak_quantiles,
+    window_ending,
 )
 from tradingbot.backtest.engine import BacktestConfig, Result, run
 from tradingbot.domain.market import Bar, Instrument
@@ -208,15 +210,11 @@ def summary(days: Sequence[date], equity: Sequence[float]) -> dict[str, float]:
     }
 
 
-def risk_actions(trial: Trial) -> dict[str, int]:
-    """How often the risk layer changed an order from the evaluation start on."""
+def risk_actions(trial: Trial) -> Counter[str]:
+    """Every risk decision's reason from the evaluation start on, counted ("passed", "shrunk:
+    to the position cap", "rejected: ..."), so the results show whether the stops bound."""
     start = trial.days[0]
-    reasons = [d.reason for day, d in trial.result.decisions if day >= start]
-    return {
-        "orders": len(reasons),
-        "shrunk": sum(r.startswith("shrunk") for r in reasons),
-        "refused": sum(r.startswith("rejected") for r in reasons),
-    }
+    return Counter(d.reason for day, d in trial.result.decisions if day >= start)
 
 
 def turnover(trial: Trial) -> tuple[float, float]:
@@ -246,6 +244,23 @@ def same_decisions_when_cut(history: Mapping[Instrument, Sequence[Bar]], month_e
 
 
 # --- the gate --------------------------------------------------------------------------------
+def stability_ok(base_sharpe: float, neighbour_sharpes: Sequence[float]) -> bool:
+    """Every neighbour reaches 75% of the base Sharpe; a base at or below zero fails."""
+    return base_sharpe > 0 and all(n >= STABILITY * base_sharpe for n in neighbour_sharpes)
+
+
+def criterion_1_ok(sharpe: float, dsr7: float, dsr14: float) -> bool:
+    """Sharpe above 0.5 and Deflated Sharpe above 0.90 on both trial counts (if the 7- and
+    14-trial verdicts differ, it fails)."""
+    return sharpe > GATE_SHARPE and dsr7 > GATE_DSR and dsr14 > GATE_DSR
+
+
+def criterion_3_ok(drawdown: float, benchmark_drawdown: float) -> bool:
+    """Maximum drawdown at most two-thirds of 1/N's; the boundary passes (a 1e-9 allowance
+    absorbs float rounding, far below any real drawdown's precision)."""
+    return 3 * drawdown <= 2 * benchmark_drawdown + 1e-9
+
+
 @dataclass(frozen=True)
 class Gate:
     rows: list[tuple[str, str, bool | None]]  # criterion, figures, pass (None: not yet)
@@ -271,11 +286,9 @@ def gate(  # noqa: PLR0913 - every input of the gate
     dsr7, dsr14 = deflated_sharpe(base.returns, seven), deflated_sharpe(base.returns, fourteen)
     p95 = drawdown_quantile(base.returns, q=0.95, samples=samples, seed=seed, mean_block=BOOT_BLOCK)
     bench_dd = max_drawdown(benchmark)
-    ratios = {
-        t.name: (annual_sharpe(t.returns) / s["sharpe"] if s["sharpe"] > 0 else 0.0) for t in neighbours
-    }
-    stable = s["sharpe"] > 0 and all(r >= STABILITY for r in ratios.values())
-    dsr_ok = (dsr7 > GATE_DSR) == (dsr14 > GATE_DSR) and dsr7 > GATE_DSR
+    sharpes = {t.name: annual_sharpe(t.returns) for t in neighbours}
+    ratios = {n: (v / s["sharpe"] if s["sharpe"] > 0 else 0.0) for n, v in sharpes.items()}
+    stable = stability_ok(s["sharpe"], list(sharpes.values()))
     rows = [
         (
             "Stability: every neighbour at least 75% of the base Sharpe (2x costs)",
@@ -285,7 +298,7 @@ def gate(  # noqa: PLR0913 - every input of the gate
         (
             "1. Net Sharpe above 0.5 and Deflated Sharpe above 0.90 (2x costs)",
             f"Sharpe {s['sharpe']:.2f}; DSR {dsr7:.3f} (7 configurations), {dsr14:.3f} (14 runs)",
-            s["sharpe"] > GATE_SHARPE and dsr_ok,
+            criterion_1_ok(s["sharpe"], dsr7, dsr14),
         ),
         (
             "2. 95th-percentile simulated maximum drawdown at most 20%",
@@ -296,7 +309,7 @@ def gate(  # noqa: PLR0913 - every input of the gate
             "3. Maximum drawdown at most two-thirds of 1/N's",
             f"{s['max_drawdown']:.1%} against 1/N {bench_dd:.1%} "
             f"(limit {GATE_DRAWDOWN_RATIO * bench_dd:.1%})",
-            s["max_drawdown"] <= GATE_DRAWDOWN_RATIO * bench_dd,
+            criterion_3_ok(s["max_drawdown"], bench_dd),
         ),
         ("4. Hold-out no worse than the worst development 5-year window", "needs the hold-out", None),
     ]
@@ -316,37 +329,62 @@ def run_all(
     base = trials[("base", "2x")]
     neighbours = [trials[(n, "2x")] for n, _, _ in NEIGHBOURS]
     one_x = [trials[(n, "1x")] for n, _, _ in (BASE, *NEIGHBOURS)]
-    benchmark = buy_and_hold({i: [b for b in bars if b.day >= start] for i, bars in history.items()}, 1000.0)
+    from_start = {i: [b for b in bars if b.day >= start] for i, bars in history.items()}
+    benchmark = buy_and_hold(from_start, 1000.0)
+    benchmark_start = min(set.intersection(*({b.day for b in bars} for bars in from_start.values())))
     verdict, figures = gate(base, neighbours, one_x, benchmark, samples=samples, seed=seed)
     days = sorted({b.day for bars in history.values() for b in bars})
     month_ends = sorted(m for m in month_end_days(days) if m >= start)
+    lookahead_ok = same_decisions_when_cut(history, month_ends[len(month_ends) // 2])
+    verdict = Gate(
+        [
+            (
+                "Lookahead: a run on data cut after a mid-window month end decides the same "
+                "(catches peeks of 2+ trading days; one-day peeks and corporate actions: "
+                "tests/backtest/test_engine.py)",
+                "same decisions and fills" if lookahead_ok else "decisions differ",
+                lookahead_ok,
+            ),
+            *verdict.rows,
+        ]
+    )
+    windows = rolling_windows(base.days, base.equity, years=5, step_years=1)
+    last = window_ending(base.days, base.equity, years=5)
+    if last is not None and all(w.end != last.end for w in windows):
+        windows.append(last)  # gate interpretation 6: the whole of 2022 is in a window
     return {
+        "history_start": min(b.day for bars in history.values() for b in bars),
+        "benchmark_start": benchmark_start,
         "start": start,
         "trials": trials,
         "benchmark": benchmark,
         "gate": verdict,
         "figures": figures,
-        "windows": rolling_windows(base.days, base.equity, years=5, step_years=1),
+        "windows": windows,
         "streaks": streak_quantiles(base.returns, samples=samples, seed=seed, mean_block=BOOT_BLOCK),
         "losing_months": longest_losing_run(monthly_returns(base.days, base.equity)),
         "under_water": longest_under_water(base.equity),
         "risk": risk_actions(base),
         "turnover": turnover(base),
-        "lookahead_ok": same_decisions_when_cut(history, month_ends[len(month_ends) // 2]),
+        "lookahead_ok": lookahead_ok,
     }
 
 
-def report(results: Mapping[str, Any], *, manifest_sha: str, commit: str, seed: int, samples: int) -> str:
+def report(  # noqa: PLR0913 - the report's inputs
+    results: Mapping[str, Any], *, manifest_sha: str, commit: str, seed: int, samples: int, logged: int
+) -> str:
     trials: dict[tuple[str, str], Trial] = results["trials"]
     base: Trial = trials[("base", "2x")]
     gate_: Gate = results["gate"]
     lines = [
         "# Backtest results: development data (Phase 1 step 8b)",
         "",
-        f"Evaluation window: {base.days[0]} to {base.days[-1]} "
-        f"({summary(base.days, base.equity)['years']:.1f} years);",
-        f"runner commit {commit}; manifest SHA-256 {manifest_sha}; bootstrap seed {seed}, {samples} samples,",
+        f"Series start {results['history_start']} (all seven funds); evaluation window {base.days[0]} to "
+        f"{base.days[-1]} ({summary(base.days, base.equity)['years']:.1f} years); 1/N from "
+        f"{results['benchmark_start']}.",
+        f"Runner commit {commit}; manifest SHA-256 {manifest_sha}; bootstrap seed {seed}, {samples} samples,",
         f"mean block {BOOT_BLOCK} days. Starting capital £{INITIAL_CASH}; cash earns nothing.",
+        f"Deflated Sharpe uses this run's 7 configurations and 14 runs; the trial log holds {logged} rows.",
         "",
         f"## Gate: {'GO (criteria 1-3)' if gate_.go else 'NO-GO'}",
         "| Criterion | Figures | Result |",
@@ -384,19 +422,31 @@ def report(results: Mapping[str, Any], *, manifest_sha: str, commit: str, seed: 
         f"{results['under_water']} trading days.",
         f"- Bootstrap (21-day months): losing months median {streaks['losing_months_median']}, 95th "
         f"percentile {streaks['losing_months_p95']}; days under water median "
-        f"{streaks['under_water_median']}, "
-        f"95th percentile {streaks['under_water_p95']}.",
-        f"- Risk layer: {risk['orders']} orders reviewed, {risk['shrunk']} shrunk, "
-        f"{risk['refused']} refused.",
+        f"{streaks['under_water_median']}, 95th percentile {streaks['under_water_p95']}.",
         f"- Turnover {yearly:.0%} of equity a year; costs £{costs:.2f} in all.",
-        f"- Lookahead check (a run cut at a mid-window month end decides the same): "
-        f"{'pass' if results['lookahead_ok'] else 'FAIL'}.",
+        "",
+        "| Risk layer's reason | Orders |",
+        "|---|---|",
+        *[f"| {reason} | {count} |" for reason, count in sorted(risk.items())],
         "",
         "Conditions: the universe was chosen in 2026 from funds still trading (survivorship); 1/N pays",
         "no costs and never rebalances; the VAGP proxy is a once-a-day fund price (open equals close);",
-        "the bootstrap's horizon is the evaluation window's length.",
+        "the bootstrap's horizon is the evaluation window's length. Lookahead and corporate actions are",
+        "also covered by the engine's tests (tests/backtest/test_engine.py).",
     ]
     return "\n".join(lines) + "\n"
+
+
+def tree_is_clean(root: Path = ROOT) -> bool:
+    """No local edits to the code that decides the result (the trial log may change)."""
+    out = subprocess.run(
+        ["git", "status", "--porcelain", "--", "src", "research", ":!research/trial-log.md"],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=root,
+    )
+    return out.returncode == 0 and not out.stdout.strip()
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -407,12 +457,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--report", type=Path, required=True, help="where to write the report")
     parser.add_argument("--trial-log", type=Path, default=TRIAL_LOG)
     parser.add_argument("--rerun-reason", default="", help="required when the trial log already has rows")
-    parser.add_argument("--samples", type=int, default=BOOT_SAMPLES)
     args = parser.parse_args(argv)
     if args.data.resolve().is_relative_to(ROOT):
         print("the data folder is inside the repository: keep it outside (EODHD's terms)", file=sys.stderr)
         return 2
-    if args.trial_log.exists() and "| base |" in args.trial_log.read_text() and not args.rerun_reason:
+    if not tree_is_clean():
+        print(
+            "src/ or research/ has local edits: commit them first, so the report names the code",
+            file=sys.stderr,
+        )
+        return 2
+    if not args.report.parent.is_dir():
+        print(f"no folder for the report: {args.report.parent}", file=sys.stderr)
+        return 2
+    existing = args.trial_log.read_text() if args.trial_log.exists() else ""
+    if "| base |" in existing and not args.rerun_reason:
         print(
             "the trial log already has runs: a rerun needs --rerun-reason (it is a new trial)",
             file=sys.stderr,
@@ -424,7 +483,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     except DevFolderError as error:
         print(f"refused: {error}", file=sys.stderr)
         return 1
-    results = run_all(history, samples=args.samples)
+    results = run_all(history, samples=BOOT_SAMPLES)
+    commit = subprocess.run(
+        ["git", "rev-parse", "--short", "HEAD"],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=ROOT,
+    ).stdout.strip()
+    logged = sum(1 for line in existing.splitlines() if line.startswith("| ") and "---" not in line) - (
+        1 if existing else 0
+    )
+    text = report(
+        results,
+        manifest_sha=hashlib.sha256((args.data / "manifest.json").read_bytes()).hexdigest(),
+        commit=commit or "unknown",
+        seed=BOOT_SEED,
+        samples=BOOT_SAMPLES,
+        logged=logged + len(results["trials"]),
+    )
+    args.report.write_text(text)  # the report first: a failure here logs nothing
     for t in results["trials"].values():
         log_trial(
             args.trial_log,
@@ -436,23 +514,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             costs=t.costs,
             note=args.rerun_reason,
         )
-    commit = subprocess.run(
-        ["git", "rev-parse", "--short", "HEAD"],  # noqa: S607
-        capture_output=True,
-        text=True,
-        check=False,
-        cwd=ROOT,
-    ).stdout.strip()
-    manifest_sha = hashlib.sha256((args.data / "manifest.json").read_bytes()).hexdigest()
-    args.report.write_text(
-        report(
-            results,
-            manifest_sha=manifest_sha,
-            commit=commit or "unknown",
-            seed=BOOT_SEED,
-            samples=args.samples,
-        )
-    )
     print(f"{'GO' if results['gate'].go else 'NO-GO'}: report written to {args.report}")
     return 0
 

@@ -164,6 +164,17 @@ def _stepped_windows(
     return windows
 
 
+def window_ending(days: Sequence[date], equity: Sequence[float], *, years: int = 5) -> Window | None:
+    """The window of `years` years that ends on the last day (from the first day at least
+    `years` before it), or None when the history is shorter."""
+    target = _years_later(days[-1], -years)
+    start = next((j for j in reversed(range(len(days))) if days[j] <= target), None)
+    if start is None:
+        return None
+    part = equity[start:]
+    return Window(days[start], days[-1], annual_sharpe(returns_of(part)), max_drawdown(part))
+
+
 def monthly_returns(days: Sequence[date], equity: Sequence[float]) -> list[float]:
     """Calendar-month returns: each month's last value against the previous month's last
     value (the first month against the first value)."""

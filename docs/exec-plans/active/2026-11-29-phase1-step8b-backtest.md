@@ -98,4 +98,15 @@ with a gate recommendation. The hold-out is opened only after the owner's go-ahe
   the one edge `research.run_backtest -> tradingbot.backtest.engine` (owner decision).
 - 2026-11-29 development data received and verified (hashes, rows, dates; no hold-out).
 
+- Reviewer, round 1 on the runner: changes required, 1 blocking, fixed: the real-data
+  lookahead check is now a gate row (a failure is NO-GO). Taken: the runner refuses local
+  edits to `src/` or `research/` (so the report's commit names the code); no `--samples` flag
+  (the real run always uses 5,000); the report is written before the trial log; the report
+  states the series start, 1/N's first day, the logged row count and every risk reason;
+  stability, criterion 1 and criterion 3 are small functions with boundary tests (75%
+  exactly passes, Sharpe 0.5 fails, disagreeing DSR verdicts fail, two-thirds exactly
+  passes); the engine tests are cited for one-day lookahead. Owner decision (2026-11-29):
+  a final 5-year window ending on the last day, so all of 2022 is in a window (interpretation
+  6 amended). Not taken: sharing `per_day_sharpe` with `validation._moments` (they match).
+
 ## Outcome

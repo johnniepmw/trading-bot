@@ -155,25 +155,65 @@ def test_the_evaluation_start_is_the_first_month_end_with_enough_closes(export: 
 
 
 # --- AC4: the trial log --------------------------------------------------------------------
-def test_main_logs_fourteen_runs_and_refuses_a_silent_rerun(tmp_path: Path, export: Path) -> None:
+def test_main_logs_fourteen_runs_and_refuses_a_silent_rerun(
+    tmp_path: Path, export: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rb, "tree_is_clean", lambda: True)
     log, report = tmp_path / "trial-log.md", tmp_path / "report.md"
-    assert (
-        rb.main(["--data", str(export), "--report", str(report), "--trial-log", str(log), "--samples", "20"])
-        == 0
-    )
+    assert rb.main(["--data", str(export), "--report", str(report), "--trial-log", str(log)]) == 0
     rows = [line for line in log.read_text().splitlines()[2:] if line.startswith("|")]
     assert len(rows) == 14
     assert {r.split("|")[3].strip() for r in rows} == {"1x", "2x"}
     assert len({r.split("|")[2].strip() for r in rows}) == 7
+    assert "the trial log holds 14 rows" in report.read_text()
     assert rb.main(["--data", str(export), "--report", str(report), "--trial-log", str(log)]) == 2
     assert "## Gate:" in report.read_text()
+
+
+def test_a_rerun_with_a_reason_is_logged_as_new_rows(
+    tmp_path: Path, export: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rb, "tree_is_clean", lambda: True)
+    log, report = tmp_path / "trial-log.md", tmp_path / "report.md"
+    args = ["--data", str(export), "--report", str(report), "--trial-log", str(log)]
+    assert rb.main(args) == 0
+    assert rb.main([*args, "--rerun-reason", "fixed X"]) == 0
+    assert sum(line.endswith("| fixed X |") for line in log.read_text().splitlines()) == 14
+    assert "the trial log holds 28 rows" in report.read_text()
+
+
+def test_local_edits_to_the_code_refuse_the_run(
+    tmp_path: Path, export: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rb, "tree_is_clean", lambda: False)
+    assert (
+        rb.main(
+            ["--data", str(export), "--report", str(tmp_path / "r.md"), "--trial-log", str(tmp_path / "l.md")]
+        )
+        == 2
+    )
+    assert not (tmp_path / "l.md").exists()
+
+
+def test_a_report_that_cant_be_written_logs_nothing(
+    tmp_path: Path, export: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rb, "tree_is_clean", lambda: True)
+    log = tmp_path / "l.md"
+    assert (
+        rb.main(
+            ["--data", str(export), "--report", str(tmp_path / "missing" / "r.md"), "--trial-log", str(log)]
+        )
+        == 2
+    )
+    assert not log.exists()
 
 
 # --- AC5-AC7: the report and the gate --------------------------------------------------------
 def test_the_gate_has_the_four_criteria_and_the_stability_rule(results: dict[str, object]) -> None:
     gate = results["gate"]
     assert isinstance(gate, rb.Gate)
-    assert [c[:2] for c, _, _ in gate.rows] == ["St", "1.", "2.", "3.", "4."]
+    assert [c[:2] for c, _, _ in gate.rows] == ["Lo", "St", "1.", "2.", "3.", "4."]
     assert gate.rows[-1][2] is None  # the hold-out isn't opened here
 
 
@@ -204,12 +244,13 @@ def test_the_drawdown_criterion_uses_two_thirds_of_1_over_n(results: dict[str, o
         seed=1,
     )
     assert figures["benchmark_dd"] == pytest.approx(0.5)
-    assert gate.rows[3][2] is (rb.summary(base.days, base.equity)["max_drawdown"] <= 0.5 * 2 / 3)
+    assert gate.rows[3][2] is rb.criterion_3_ok(rb.summary(base.days, base.equity)["max_drawdown"], 0.5)
 
 
 def test_the_report_states_reproducibility_and_conditions(results: dict[str, object]) -> None:
-    text = rb.report(results, manifest_sha="abc", commit="1234567", seed=1, samples=50)
-    assert "runner commit 1234567; manifest SHA-256 abc; bootstrap seed 1, 50 samples" in text
+    text = rb.report(results, manifest_sha="abc", commit="1234567", seed=1, samples=50, logged=14)
+    assert "Runner commit 1234567; manifest SHA-256 abc; bootstrap seed 1, 50 samples" in text
+    assert f"Series start {results['history_start']}" in text and "1/N from" in text
     assert "survivorship" in text and "1/N pays" in text
 
 
@@ -240,3 +281,52 @@ def test_the_lookahead_check_catches_signals_that_peek_ahead(
     days = sorted({b.day for bars in history.values() for b in bars})
     month_ends = sorted(m for m in month_end_days(days) if m >= rb.evaluation_start(history))
     assert not all(rb.same_decisions_when_cut(history, m) for m in month_ends)
+
+
+# --- the gate's boundaries -------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("neighbours", "ok"),
+    [([0.75, 1.0], True), ([0.7499, 1.0], False), ([2.0, 2.0], True)],
+)
+def test_stability_needs_every_neighbour_at_three_quarters_of_the_base(
+    neighbours: list[float], ok: bool
+) -> None:
+    assert rb.stability_ok(1.0, neighbours) is ok
+
+
+@pytest.mark.parametrize("base", [0.0, -0.1])
+def test_a_base_sharpe_at_or_below_zero_fails_stability(base: float) -> None:
+    assert rb.stability_ok(base, [-1.0, -2.0]) is False
+
+
+@pytest.mark.parametrize(
+    ("sharpe", "dsr7", "dsr14", "ok"),
+    [
+        (0.51, 0.95, 0.95, True),
+        (0.50, 0.95, 0.95, False),  # "above 0.5"
+        (0.80, 0.95, 0.85, False),  # the two trial counts disagree: fail
+        (0.80, 0.85, 0.95, False),
+        (0.80, 0.90, 0.95, False),  # "above 0.90"
+    ],
+)
+def test_criterion_1_boundaries(sharpe: float, dsr7: float, dsr14: float, ok: bool) -> None:
+    assert rb.criterion_1_ok(sharpe, dsr7, dsr14) is ok
+
+
+@pytest.mark.parametrize(("dd", "ok"), [(0.20, True), (0.2001, False), (0.10, True)])
+def test_criterion_3_is_two_thirds_of_1_over_n_exactly(dd: float, ok: bool) -> None:
+    assert rb.criterion_3_ok(dd, 0.30) is ok
+
+
+def test_a_failed_lookahead_check_is_a_no_go(export: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(rb, "same_decisions_when_cut", lambda history, month_end: False)
+    results = rb.run_all(rb.load_trade_history(export, rb.verify(export)), samples=20, seed=1)
+    gate = results["gate"]
+    assert isinstance(gate, rb.Gate)
+    assert gate.rows[0][2] is False and not gate.go
+
+
+def test_the_last_window_ends_on_the_last_day(results: dict[str, object]) -> None:
+    windows, trials = results["windows"], results["trials"]
+    assert isinstance(windows, list) and isinstance(trials, dict)
+    assert all(w.end <= trials[("base", "2x")].days[-1] for w in windows)
