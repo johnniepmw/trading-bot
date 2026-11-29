@@ -1,6 +1,6 @@
 # Strategy trial 2: trial 1's rule, acted on at quarter ends
 
-Status: **draft for the owner's approval; not run.** Frozen on merge. Changing anything here
+Status: **approved by the owner and frozen 2026-11-29 (#92); not yet run.** Changing anything here
 after results exist is a new trial and goes in `research/trial-log.md`.
 
 ## Why this trial, stated honestly
@@ -70,3 +70,5 @@ Trial 1's steps, gate and gate interpretations apply, with these readings fixed 
 A go allows only the hold-out run (criterion 4). If that passes too, the live job switches to
 quarterly signal dates in its own reviewed PR, with an ADR superseding ADR-0015's monthly
 signal date, before Phase 3's paper period starts.
+
+Runner: `PYTHONPATH=src uv run python -m research.run_backtest --trial 2 --data <folder> --report <file>`.

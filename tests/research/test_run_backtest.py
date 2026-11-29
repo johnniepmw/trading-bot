@@ -113,7 +113,7 @@ def test_a_manifest_with_another_hold_out_start_is_refused(tmp_path: Path) -> No
 
 
 def test_the_data_folder_must_be_outside_the_repo(capsys: pytest.CaptureFixture[str]) -> None:
-    assert rb.main(["--data", str(rb.ROOT / "research"), "--report", "/dev/null"]) == 2
+    assert rb.main(["--trial", "1", "--data", str(rb.ROOT / "research"), "--report", "/dev/null"]) == 2
     assert "inside the repository" in capsys.readouterr().err
 
 
@@ -160,13 +160,19 @@ def test_main_logs_fourteen_runs_and_refuses_a_silent_rerun(
 ) -> None:
     monkeypatch.setattr(rb, "tree_is_clean", lambda: True)
     log, report = tmp_path / "trial-log.md", tmp_path / "report.md"
-    assert rb.main(["--data", str(export), "--report", str(report), "--trial-log", str(log)]) == 0
+    assert (
+        rb.main(["--trial", "1", "--data", str(export), "--report", str(report), "--trial-log", str(log)])
+        == 0
+    )
     rows = [line for line in log.read_text().splitlines()[2:] if line.startswith("|")]
     assert len(rows) == 14
     assert {r.split("|")[3].strip() for r in rows} == {"1x", "2x"}
     assert len({r.split("|")[2].strip() for r in rows}) == 7
     assert "the trial log holds 14 rows" in report.read_text()
-    assert rb.main(["--data", str(export), "--report", str(report), "--trial-log", str(log)]) == 2
+    assert (
+        rb.main(["--trial", "1", "--data", str(export), "--report", str(report), "--trial-log", str(log)])
+        == 2
+    )
     assert "## Gate:" in report.read_text()
 
 
@@ -175,7 +181,7 @@ def test_a_rerun_with_a_reason_is_logged_as_new_rows(
 ) -> None:
     monkeypatch.setattr(rb, "tree_is_clean", lambda: True)
     log, report = tmp_path / "trial-log.md", tmp_path / "report.md"
-    args = ["--data", str(export), "--report", str(report), "--trial-log", str(log)]
+    args = ["--trial", "1", "--data", str(export), "--report", str(report), "--trial-log", str(log)]
     assert rb.main(args) == 0
     assert rb.main([*args, "--rerun-reason", "fixed X"]) == 0
     assert sum(line.endswith("| fixed X |") for line in log.read_text().splitlines()) == 14
@@ -188,7 +194,16 @@ def test_local_edits_to_the_code_refuse_the_run(
     monkeypatch.setattr(rb, "tree_is_clean", lambda: False)
     assert (
         rb.main(
-            ["--data", str(export), "--report", str(tmp_path / "r.md"), "--trial-log", str(tmp_path / "l.md")]
+            [
+                "--trial",
+                "1",
+                "--data",
+                str(export),
+                "--report",
+                str(tmp_path / "r.md"),
+                "--trial-log",
+                str(tmp_path / "l.md"),
+            ]
         )
         == 2
     )
@@ -202,7 +217,16 @@ def test_a_report_that_cant_be_written_logs_nothing(
     log = tmp_path / "l.md"
     assert (
         rb.main(
-            ["--data", str(export), "--report", str(tmp_path / "missing" / "r.md"), "--trial-log", str(log)]
+            [
+                "--trial",
+                "1",
+                "--data",
+                str(export),
+                "--report",
+                str(tmp_path / "missing" / "r.md"),
+                "--trial-log",
+                str(log),
+            ]
         )
         == 2
     )
@@ -319,7 +343,7 @@ def test_criterion_3_is_two_thirds_of_1_over_n_exactly(dd: float, ok: bool) -> N
 
 
 def test_a_failed_lookahead_check_is_a_no_go(export: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(rb, "same_decisions_when_cut", lambda history, month_end: False)
+    monkeypatch.setattr(rb, "same_decisions_when_cut", lambda *args: False)
     results = rb.run_all(rb.load_trade_history(export, rb.verify(export)), samples=20, seed=1)
     gate = results["gate"]
     assert isinstance(gate, rb.Gate)
@@ -330,3 +354,156 @@ def test_the_last_window_ends_on_the_last_day(results: dict[str, object]) -> Non
     windows, trials = results["windows"], results["trials"]
     assert isinstance(windows, list) and isinstance(trials, dict)
     assert all(w.end <= trials[("base", "2x")].days[-1] for w in windows)
+
+
+# --- strategy trial 2: quarter ends (docs/strategies/trend-quarterly.md) ----------------------
+UNPINNED_2 = rb.TrialSet(2, "t2-", rb.QUARTERS, None)  # trial 2's rule on the synthetic export
+
+
+def test_trial_2_decides_only_at_quarter_ends_and_names_its_runs(export: Path) -> None:
+    history = rb.load_trade_history(export, rb.verify(export))
+    results = rb.run_all(history, samples=20, seed=1, trial_set=UNPINNED_2)
+    trials = results["trials"]
+    assert isinstance(trials, dict)
+    base = trials[("base", "2x")]
+    assert base.name == "t2-base" and base.config == "sma210-vol10-q"
+    assert {d.month for t in trials.values() for d, _ in t.result.decisions} <= rb.QUARTERS
+
+
+def test_trial_2_counts_trial_1_in_the_deflated_sharpe(export: Path) -> None:
+    history = rb.load_trade_history(export, rb.verify(export))
+    results = rb.run_all(
+        history, samples=20, seed=1, trial_set=UNPINNED_2, prior_2x=[0.03] * 7, prior_all=[0.03] * 14
+    )
+    figures = results["figures"]
+    assert isinstance(figures, dict)
+    assert (figures["configurations"], figures["runs"]) == (14, 28)
+
+
+def test_trial_2s_lookahead_check_uses_its_own_rule(export: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[object] = []
+    monkeypatch.setattr(
+        rb, "same_decisions_when_cut", lambda h, m, months=None: seen.append((m, months)) or True
+    )
+    rb.run_all(rb.load_trade_history(export, rb.verify(export)), samples=20, seed=1, trial_set=UNPINNED_2)
+    [(month_end, months)] = seen
+    assert months == rb.QUARTERS and month_end.month in rb.QUARTERS  # type: ignore[attr-defined]
+
+
+def test_trial_1s_logged_sharpes_are_read_not_recomputed() -> None:
+    log = (
+        "| trial | config | costs | params | per-day sharpe | days | note |\n|---|---|---|---|---|---|---|\n"
+    )
+    log += "".join(f"| r{i} | c{i} | {c} | {{}} | 0.0{i} | 10 |  |\n" for i in range(7) for c in ("2x", "1x"))
+    two_x, everything = rb.prior_sharpes(log, rb.TRIAL_2)
+    assert two_x == [0.0 + i / 100 for i in range(7)] and len(everything) == 14
+
+
+def test_trial_2_refuses_a_log_without_exactly_trial_1s_runs() -> None:
+    log = (
+        "| trial | config | costs | params | per-day sharpe | days | note |\n|---|---|---|---|---|---|---|\n"
+    )
+    log += "| base | c | 2x | {} | 0.03 | 10 |  |\n"
+    with pytest.raises(rb.DevFolderError, match="trial 1's 14 runs"):
+        rb.prior_sharpes(log, rb.TRIAL_2)
+
+
+def test_trial_2_is_pinned_to_its_export(export: Path) -> None:
+    history = rb.load_trade_history(export, rb.verify(export))
+    with pytest.raises(rb.DevFolderError, match="pinned to another export"):
+        rb.check_pins(rb.TRIAL_2, "0" * 64, history)
+
+
+def test_trial_2_is_pinned_to_its_seven_funds(export: Path) -> None:
+    history = rb.load_trade_history(export, rb.verify(export))
+    six = {i: b for i, b in history.items() if i.ticker != "SGLN"}
+    with pytest.raises(rb.DevFolderError, match="expects the funds"):
+        rb.check_pins(rb.TrialSet(2, "t2-", rb.QUARTERS, None, funds=rb.TRIAL_2.funds), "x", six)
+
+
+def test_trial_2s_pins_are_the_specs_values() -> None:
+    pins = rb.TRIAL_2
+    assert (pins.signal_months, pins.evaluation_start, pins.series_start, pins.return_days) == (
+        frozenset({3, 6, 9, 12}),
+        date(2015, 7, 31),
+        date(2014, 6, 9),
+        1878,
+    )
+    assert pins.manifest_sha256 == "0ccb09ff4b59279a0e52d4886007cdc4076ce5cadb4ed6e5b47dda7a4b0e6e2f"
+    assert pins.funds == frozenset({"VWRP", "VUKE", "EMIM", "IGLT", "VAGP", "INXG", "SGLN"})
+
+
+def test_trial_2_refuses_a_run_without_the_pinned_return_days(
+    tmp_path: Path, export: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(rb, "tree_is_clean", lambda: True)
+    log, report = tmp_path / "trial-log.md", tmp_path / "report.md"
+    assert (
+        rb.main(["--trial", "1", "--data", str(export), "--report", str(report), "--trial-log", str(log)])
+        == 0
+    )
+    before = log.read_text()
+    monkeypatch.setitem(rb.TRIAL_SETS, 2, rb.TrialSet(2, "t2-", rb.QUARTERS, None, return_days=1))
+    two = [
+        "--trial",
+        "2",
+        "--data",
+        str(export),
+        "--report",
+        str(tmp_path / "r2.md"),
+        "--trial-log",
+        str(log),
+    ]
+    assert rb.main(two) == 1
+    assert "not the pinned 1" in capsys.readouterr().err
+    assert log.read_text() == before and not (tmp_path / "r2.md").exists()
+
+
+def test_a_malformed_trial_log_is_refused_cleanly(
+    tmp_path: Path, export: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rb, "tree_is_clean", lambda: True)
+    log = tmp_path / "l.md"
+    log.write_text(
+        "| trial | config | costs | params | per-day sharpe | days | note |\n"
+        "|---|---|---|---|---|---|---|\n"
+        "| base | c | 2x | {} | oops | 1 |  |\n"
+    )
+    assert (
+        rb.main(
+            [
+                "--trial",
+                "1",
+                "--data",
+                str(export),
+                "--report",
+                str(tmp_path / "r.md"),
+                "--trial-log",
+                str(log),
+            ]
+        )
+        == 1
+    )
+
+
+def test_trial_2_is_pinned_to_its_series_start(export: Path) -> None:
+    history = rb.load_trade_history(export, rb.verify(export))
+    with pytest.raises(rb.DevFolderError, match="series to start 2014-06-09"):
+        rb.check_pins(rb.TrialSet(2, "t2-", rb.QUARTERS, None, series_start=date(2014, 6, 9)), "x", history)
+
+
+def test_trial_1_rows_dont_block_trial_2s_first_run_but_trial_2_rows_do(
+    tmp_path: Path, export: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rb, "tree_is_clean", lambda: True)
+    log, report = tmp_path / "trial-log.md", tmp_path / "report.md"
+    one = ["--trial", "1", "--data", str(export), "--report", str(report), "--trial-log", str(log)]
+    assert rb.main(one) == 0
+    monkeypatch.setitem(rb.TRIAL_SETS, 2, UNPINNED_2)
+    two = ["--trial", "2", "--data", str(export), "--report", str(report), "--trial-log", str(log)]
+    assert rb.main(two) == 0
+    rows = rb.logged_trials(log.read_text())
+    assert sum(r[0].startswith("t2-") for r in rows) == 14 and len(rows) == 28
+    text = report.read_text()
+    assert "strategy trial 2" in text and "14 configurations" in text and "trial 1's logged runs" in text
+    assert rb.main(two) == 2  # a second trial 2 run needs a reason

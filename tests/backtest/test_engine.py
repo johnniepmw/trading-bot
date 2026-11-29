@@ -193,3 +193,33 @@ def test_an_order_for_a_fund_without_a_session_waits_for_its_next_one() -> None:
 def test_backtest_parameters_are_checked(bad: dict[str, object]) -> None:
     with pytest.raises(ValueError, match=r"sma_days|vol_target"):
         BacktestConfig(initial_cash=Decimal(1000), steps=STEPS, **bad)  # type: ignore[arg-type]
+
+
+# --- quarterly signal dates (strategy trial 2, docs/strategies/trend-quarterly.md) ----------
+QUARTERS = frozenset({3, 6, 9, 12})
+
+
+def test_quarterly_signals_decide_only_at_quarter_ends(history) -> None:
+    config = BacktestConfig(
+        initial_cash=Decimal(1000), steps={i: Decimal("0.001") for i in history}, signal_months=QUARTERS
+    )
+    quarterly = run(history, config)
+    assert quarterly.decisions
+    assert {day.month for day, _ in quarterly.decisions} <= QUARTERS
+
+
+def test_quarterly_signals_trade_less_than_monthly(history, result) -> None:
+    config = BacktestConfig(
+        initial_cash=Decimal(1000), steps={i: Decimal("0.001") for i in history}, signal_months=QUARTERS
+    )
+    assert len(run(history, config).fills) < len(result.fills)
+
+
+def test_the_default_still_decides_every_month(result) -> None:
+    assert len({day.month for day, _ in result.decisions}) > 4
+
+
+@pytest.mark.parametrize("months", [frozenset(), frozenset({0}), frozenset({13})])
+def test_signal_months_must_be_calendar_months(months: frozenset[int]) -> None:
+    with pytest.raises(ValueError, match="signal_months"):
+        BacktestConfig(initial_cash=Decimal(1000), steps={}, signal_months=months)

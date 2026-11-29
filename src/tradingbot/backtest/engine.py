@@ -39,8 +39,15 @@ class BacktestConfig:
     limits: Limits = field(default_factory=Limits)
     sma_days: int = SMA_DAYS  # production value; others only for logged stability trials
     vol_target: float = VOL_TARGET
+    # Calendar months whose last trading day is a signal date; None (production) means every
+    # month. Other values exist only for logged strategy trials (trend-quarterly.md).
+    signal_months: frozenset[int] | None = None
 
     def __post_init__(self) -> None:
+        if self.signal_months is not None and (
+            not self.signal_months or not self.signal_months <= frozenset(range(1, 13))
+        ):
+            raise ValueError(f"signal_months must be calendar months 1-12, got {sorted(self.signal_months)}")
         if self.sma_days < 2:  # noqa: PLR2004 - an average needs two days
             raise ValueError(f"sma_days must be at least 2, got {self.sma_days}")
         if not 0 < self.vol_target < 1:  # also false for NaN
@@ -92,7 +99,9 @@ def run(history: Mapping[Instrument, Sequence[Bar]], config: BacktestConfig) -> 
 def _run(history: Mapping[Instrument, Sequence[Bar]], config: BacktestConfig) -> Result:
     by_day = {i: {b.day: b for b in bars} for i, bars in history.items()}
     days = sorted({d for bars in by_day.values() for d in bars})
-    signal_days = month_end_days(days)
+    signal_days = {
+        d for d in month_end_days(days) if config.signal_months is None or d.month in config.signal_months
+    }
     book = _Book(config.initial_cash, {i: ZERO for i in history})
     mark = config.initial_cash
     day_start = config.initial_cash

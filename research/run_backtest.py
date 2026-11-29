@@ -17,6 +17,7 @@ import csv
 import hashlib
 import json
 import math
+import re
 import statistics
 import subprocess
 import sys
@@ -77,6 +78,42 @@ GATE_DSR = 0.90
 GATE_DRAWDOWN_P95 = 0.20
 GATE_DRAWDOWN_RATIO = 2 / 3
 STABILITY = 0.75
+QUARTERS = frozenset({3, 6, 9, 12})
+
+
+@dataclass(frozen=True)
+class TrialSet:
+    """One strategy trial's runs (docs/strategies). Trial 1 is the original rule; trial 2
+    (trend-quarterly.md) is the same rule acted on at quarter ends, with its inputs pinned."""
+
+    number: int
+    prefix: str  # in the trial log's name column ("" for trial 1, "t2-")
+    signal_months: frozenset[int] | None
+    evaluation_start: date | None  # None: the first month end with EVALUATION_CLOSES closes
+    manifest_sha256: str | None = None  # pinned export
+    series_start: date | None = None
+    return_days: int | None = None
+    funds: frozenset[str] | None = None  # the traded tickers, pinned
+    reference: str = ""  # an earlier trial's figures to report beside this one's
+
+    @property
+    def suffix(self) -> str:
+        return "" if self.signal_months is None else "-q"
+
+
+TRIAL_1 = TrialSet(1, "", None, None)
+TRIAL_2 = TrialSet(
+    2,
+    "t2-",
+    QUARTERS,
+    date(2015, 7, 31),
+    manifest_sha256="0ccb09ff4b59279a0e52d4886007cdc4076ce5cadb4ed6e5b47dda7a4b0e6e2f",
+    series_start=date(2014, 6, 9),
+    return_days=1878,
+    funds=frozenset({"VWRP", "VUKE", "EMIM", "IGLT", "VAGP", "INXG", "SGLN"}),
+    reference="trial 1 (monthly): turnover 224% of equity a year; costs £55.60 in all",
+)
+TRIAL_SETS = {1: TRIAL_1, 2: TRIAL_2}
 
 
 class DevFolderError(Exception):
@@ -161,10 +198,11 @@ class Trial:
     result: Result
     days: list[date]  # from the evaluation start
     equity: list[float]
+    suffix: str = ""  # "-q" for quarterly signal dates
 
     @property
     def config(self) -> str:
-        return f"sma{self.sma_days}-vol{round(self.vol_target * 100)}"
+        return f"sma{self.sma_days}-vol{round(self.vol_target * 100)}{self.suffix}"
 
     @property
     def returns(self) -> list[float]:
@@ -179,6 +217,7 @@ def run_trial(  # noqa: PLR0913 - one trial's parameters
     sma_days: int,
     vol_target: float,
     costs: str,
+    trial_set: TrialSet = TRIAL_1,
 ) -> Trial:
     cost = COST * (2 if costs == "2x" else 1)
     config = BacktestConfig(
@@ -187,10 +226,20 @@ def run_trial(  # noqa: PLR0913 - one trial's parameters
         cost_per_side=cost,
         sma_days=sma_days,
         vol_target=vol_target,
+        signal_months=trial_set.signal_months,
     )
     result = run(history, config)
     kept = [(d, float(e)) for d, e in result.equity if d >= start]
-    return Trial(name, sma_days, vol_target, costs, result, [d for d, _ in kept], [e for _, e in kept])
+    return Trial(
+        f"{trial_set.prefix}{name}",
+        sma_days,
+        vol_target,
+        costs,
+        result,
+        [d for d, _ in kept],
+        [e for _, e in kept],
+        trial_set.suffix,
+    )
 
 
 def per_day_sharpe(returns: Sequence[float]) -> float:
@@ -226,13 +275,17 @@ def turnover(trial: Trial) -> tuple[float, float]:
     return traded / statistics.fmean(trial.equity) / years, sum(float(f.cost) for f in fills)
 
 
-def same_decisions_when_cut(history: Mapping[Instrument, Sequence[Bar]], month_end: date) -> bool:
+def same_decisions_when_cut(
+    history: Mapping[Instrument, Sequence[Bar]], month_end: date, signal_months: frozenset[int] | None = None
+) -> bool:
     """Lookahead check on real data: a run on data ending the trading day after `month_end`
     (the first day that shows the month has ended) makes the same decisions and fills up to
     that day as the full run."""
     days = sorted({b.day for bars in history.values() for b in bars})
     cut = next(d for d in days if d > month_end)
-    config = BacktestConfig(initial_cash=INITIAL_CASH, steps=dict.fromkeys(history, STEP))
+    config = BacktestConfig(
+        initial_cash=INITIAL_CASH, steps=dict.fromkeys(history, STEP), signal_months=signal_months
+    )
     full = run(history, config)
     part = run({i: [b for b in bars if b.day <= cut] for i, bars in history.items()}, config)
     decided = [(d, x.reason, x.approved) for d, x in full.decisions if d <= cut]
@@ -278,11 +331,15 @@ def gate(  # noqa: PLR0913 - every input of the gate
     *,
     samples: int,
     seed: int,
+    prior_2x: Sequence[float] = (),
+    prior_all: Sequence[float] = (),
 ) -> tuple[Gate, dict[str, float]]:
-    """Criteria 1-3 and the stability rule on the 2x-cost runs (gate interpretations 2-4, 7)."""
+    """Criteria 1-3 and the stability rule on the 2x-cost runs (gate interpretations 2-4, 7).
+    `prior_2x` and `prior_all` are earlier trials' logged per-day Sharpes, counted in the
+    Deflated Sharpe (trial 2: trial 1's 7 at 2x costs and 14 in all)."""
     s = summary(base.days, base.equity)
-    seven = [per_day_sharpe(t.returns) for t in (base, *neighbours)]
-    fourteen = seven + [per_day_sharpe(t.returns) for t in one_x]
+    seven = [*prior_2x, *(per_day_sharpe(t.returns) for t in (base, *neighbours))]
+    fourteen = [*prior_all, *(per_day_sharpe(t.returns) for t in (base, *neighbours, *one_x))]
     dsr7, dsr14 = deflated_sharpe(base.returns, seven), deflated_sharpe(base.returns, fourteen)
     p95 = drawdown_quantile(base.returns, q=0.95, samples=samples, seed=seed, mean_block=BOOT_BLOCK)
     bench_dd = max_drawdown(benchmark)
@@ -297,7 +354,8 @@ def gate(  # noqa: PLR0913 - every input of the gate
         ),
         (
             "1. Net Sharpe above 0.5 and Deflated Sharpe above 0.90 (2x costs)",
-            f"Sharpe {s['sharpe']:.2f}; DSR {dsr7:.3f} (7 configurations), {dsr14:.3f} (14 runs)",
+            f"Sharpe {s['sharpe']:.2f}; DSR {dsr7:.3f} ({len(seven)} configurations), "
+            f"{dsr14:.3f} ({len(fourteen)} runs)",
             criterion_1_ok(s["sharpe"], dsr7, dsr14),
         ),
         (
@@ -313,16 +371,32 @@ def gate(  # noqa: PLR0913 - every input of the gate
         ),
         ("4. Hold-out no worse than the worst development 5-year window", "needs the hold-out", None),
     ]
-    return Gate(rows), {"dsr7": dsr7, "dsr14": dsr14, "p95": p95, "benchmark_dd": bench_dd}
+    figures = {
+        "dsr7": dsr7,
+        "dsr14": dsr14,
+        "p95": p95,
+        "benchmark_dd": bench_dd,
+        "configurations": len(seven),
+        "runs": len(fourteen),
+    }
+    return Gate(rows), figures
 
 
 # --- the run ---------------------------------------------------------------------------------
-def run_all(
-    history: Mapping[Instrument, Sequence[Bar]], *, samples: int = BOOT_SAMPLES, seed: int = BOOT_SEED
+def run_all(  # noqa: PLR0913 - one trial set's inputs
+    history: Mapping[Instrument, Sequence[Bar]],
+    *,
+    samples: int = BOOT_SAMPLES,
+    seed: int = BOOT_SEED,
+    trial_set: TrialSet = TRIAL_1,
+    prior_2x: Sequence[float] = (),
+    prior_all: Sequence[float] = (),
 ) -> dict[str, Any]:
-    start = evaluation_start(history)
+    start = trial_set.evaluation_start or evaluation_start(history)
     trials = {
-        (name, costs): run_trial(history, start, name=name, sma_days=sma, vol_target=vol, costs=costs)
+        (name, costs): run_trial(
+            history, start, name=name, sma_days=sma, vol_target=vol, costs=costs, trial_set=trial_set
+        )
         for name, sma, vol in (BASE, *NEIGHBOURS)
         for costs in ("2x", "1x")
     }
@@ -332,10 +406,16 @@ def run_all(
     from_start = {i: [b for b in bars if b.day >= start] for i, bars in history.items()}
     benchmark = buy_and_hold(from_start, 1000.0)
     benchmark_start = min(set.intersection(*({b.day for b in bars} for bars in from_start.values())))
-    verdict, figures = gate(base, neighbours, one_x, benchmark, samples=samples, seed=seed)
+    verdict, figures = gate(
+        base, neighbours, one_x, benchmark, samples=samples, seed=seed, prior_2x=prior_2x, prior_all=prior_all
+    )
     days = sorted({b.day for bars in history.values() for b in bars})
-    month_ends = sorted(m for m in month_end_days(days) if m >= start)
-    lookahead_ok = same_decisions_when_cut(history, month_ends[len(month_ends) // 2])
+    month_ends = sorted(
+        m
+        for m in month_end_days(days)
+        if m >= start and (trial_set.signal_months is None or m.month in trial_set.signal_months)
+    )
+    lookahead_ok = same_decisions_when_cut(history, month_ends[len(month_ends) // 2], trial_set.signal_months)
     verdict = Gate(
         [
             (
@@ -353,6 +433,7 @@ def run_all(
     if last is not None and all(w.end != last.end for w in windows):
         windows.append(last)  # gate interpretation 6: the whole of 2022 is in a window
     return {
+        "trial_set": trial_set,
         "history_start": min(b.day for bars in history.values() for b in bars),
         "benchmark_start": benchmark_start,
         "start": start,
@@ -376,15 +457,19 @@ def report(  # noqa: PLR0913 - the report's inputs
     trials: dict[tuple[str, str], Trial] = results["trials"]
     base: Trial = trials[("base", "2x")]
     gate_: Gate = results["gate"]
+    earlier = "trial 1's logged runs and " if results["trial_set"].number > 1 else ""
     lines = [
-        "# Backtest results: development data (Phase 1 step 8b)",
+        f"# Backtest results: development data, strategy trial {results['trial_set'].number}",
         "",
         f"Series start {results['history_start']} (all seven funds); evaluation window {base.days[0]} to "
         f"{base.days[-1]} ({summary(base.days, base.equity)['years']:.1f} years); 1/N from "
         f"{results['benchmark_start']}.",
         f"Runner commit {commit}; manifest SHA-256 {manifest_sha}; bootstrap seed {seed}, {samples} samples,",
         f"mean block {BOOT_BLOCK} days. Starting capital £{INITIAL_CASH}; cash earns nothing.",
-        f"Deflated Sharpe uses this run's 7 configurations and 14 runs; the trial log holds {logged} rows.",
+        f"Deflated Sharpe counts {earlier}"
+        f"this run's "
+        f"({results['figures']['configurations']:.0f} configurations "
+        f"at 2x costs, {results['figures']['runs']:.0f} runs); the trial log holds {logged} rows.",
         "",
         f"## Gate: {'GO (criteria 1-3)' if gate_.go else 'NO-GO'}",
         "| Criterion | Figures | Result |",
@@ -423,7 +508,8 @@ def report(  # noqa: PLR0913 - the report's inputs
         f"- Bootstrap (21-day months): losing months median {streaks['losing_months_median']}, 95th "
         f"percentile {streaks['losing_months_p95']}; days under water median "
         f"{streaks['under_water_median']}, 95th percentile {streaks['under_water_p95']}.",
-        f"- Turnover {yearly:.0%} of equity a year; costs £{costs:.2f} in all.",
+        f"- Turnover {yearly:.0%} of equity a year; costs £{costs:.2f} in all."
+        + (f" For comparison, {results['trial_set'].reference}." if results["trial_set"].reference else ""),
         "",
         "| Risk layer's reason | Orders |",
         "|---|---|",
@@ -451,15 +537,54 @@ def tree_is_clean(root: Path = ROOT) -> bool:
     return out.returncode == 0 and not out.stdout.strip()
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def logged_trials(log_text: str) -> list[tuple[str, str, float]]:
+    """(name, costs, per-day Sharpe) of every row in the trial log."""
+    rows = []
+    for line in log_text.splitlines()[2:]:
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) >= 6:  # noqa: PLR2004 - name, config, costs, params, sharpe, days
+            rows.append((cells[0], cells[2], float(cells[4])))
+    return rows
+
+
+def prior_sharpes(log_text: str, trial_set: TrialSet) -> tuple[list[float], list[float]]:
+    """Trial 1's logged per-day Sharpes for a later trial's Deflated Sharpe: exactly 7 at 2x
+    costs and 14 in all (trend-quarterly.md, gate reading 4), never recomputed."""
+    if trial_set.number == 1:
+        return [], []
+    first = [r for r in logged_trials(log_text) if not re.match(r"t\d+-", r[0])]  # trial 1 has no prefix
+    two_x = [r[2] for r in first if r[1] == "2x"]
+    if len(first) != 14 or len(two_x) != 7:  # noqa: PLR2004 - trial 1's runs
+        raise DevFolderError(f"the trial log should hold trial 1's 14 runs (7 at 2x), found {len(first)}")
+    return two_x, [r[2] for r in first]
+
+
+def check_pins(trial_set: TrialSet, manifest_sha: str, history: Mapping[Instrument, Sequence[Bar]]) -> None:
+    """A trial with pinned inputs runs only on exactly those (trend-quarterly.md, reading 1)."""
+    if trial_set.manifest_sha256 and manifest_sha != trial_set.manifest_sha256:
+        raise DevFolderError(
+            f"trial {trial_set.number} is pinned to another export (manifest {manifest_sha[:12]})"
+        )
+    if trial_set.funds is not None and {i.ticker for i in history} != trial_set.funds:
+        raise DevFolderError(f"trial {trial_set.number} expects the funds {sorted(trial_set.funds)}")
+    start = min(b.day for bars in history.values() for b in bars)
+    if trial_set.series_start and start != trial_set.series_start:
+        raise DevFolderError(f"trial {trial_set.number} expects the series to start {trial_set.series_start}")
+
+
+def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0911 - each refusal returns
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument(
         "--data", type=Path, required=True, help="the verified export folder (outside the repo)"
     )
     parser.add_argument("--report", type=Path, required=True, help="where to write the report")
     parser.add_argument("--trial-log", type=Path, default=TRIAL_LOG)
-    parser.add_argument("--rerun-reason", default="", help="required when the trial log already has rows")
+    parser.add_argument("--rerun-reason", default="", help="required when this trial already has rows")
+    parser.add_argument(
+        "--trial", type=int, choices=sorted(TRIAL_SETS), required=True, help="the strategy trial"
+    )
     args = parser.parse_args(argv)
+    trial_set = TRIAL_SETS[args.trial]
     if args.data.resolve().is_relative_to(ROOT):
         print("the data folder is inside the repository: keep it outside (EODHD's terms)", file=sys.stderr)
         return 2
@@ -473,19 +598,40 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"no folder for the report: {args.report.parent}", file=sys.stderr)
         return 2
     existing = args.trial_log.read_text() if args.trial_log.exists() else ""
-    if "| base |" in existing and not args.rerun_reason:
+    try:
+        rows = logged_trials(existing)
+    except ValueError:
+        print(f"refused: {args.trial_log} has a malformed row", file=sys.stderr)
+        return 1
+    if any(r[0] == f"{trial_set.prefix}base" for r in rows) and not args.rerun_reason:
         print(
             "the trial log already has runs: a rerun needs --rerun-reason (it is a new trial)",
             file=sys.stderr,
         )
         return 2
+    manifest_sha = (
+        hashlib.sha256((args.data / "manifest.json").read_bytes()).hexdigest()
+        if (args.data / "manifest.json").exists()
+        else ""
+    )
     try:
         manifest = verify(args.data)
         history = load_trade_history(args.data, manifest)
+        check_pins(trial_set, manifest_sha, history)
+        prior_2x, prior_all = prior_sharpes(existing, trial_set)
     except DevFolderError as error:
         print(f"refused: {error}", file=sys.stderr)
         return 1
-    results = run_all(history, samples=BOOT_SAMPLES)
+    results = run_all(
+        history, samples=BOOT_SAMPLES, trial_set=trial_set, prior_2x=prior_2x, prior_all=prior_all
+    )
+    base = results["trials"][("base", "2x")]
+    if trial_set.return_days is not None and len(base.returns) != trial_set.return_days:
+        print(
+            f"refused: {len(base.returns)} return days, not the pinned {trial_set.return_days}",
+            file=sys.stderr,
+        )
+        return 1
     commit = subprocess.run(
         ["git", "rev-parse", "--short", "HEAD"],  # noqa: S607
         capture_output=True,
@@ -498,7 +644,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     text = report(
         results,
-        manifest_sha=hashlib.sha256((args.data / "manifest.json").read_bytes()).hexdigest(),
+        manifest_sha=manifest_sha,
         commit=commit or "unknown",
         seed=BOOT_SEED,
         samples=BOOT_SAMPLES,
