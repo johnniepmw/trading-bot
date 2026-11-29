@@ -415,6 +415,12 @@ def test_a_buy_with_no_holding_record_is_rejected_and_keeps_its_order() -> None:
     assert (d.order, d.approved, d.reason) == (buy("1"), None, "rejected: no holding record")
 
 
+def test_an_order_exactly_at_its_cash_limit_but_off_the_step_is_shrunk_to_the_step() -> None:
+    # cash allows exactly 0.015 units at £100; the 0.01 step is what shrinks it, not cash
+    [d] = review([buy("0.015")], state(cash="1.5"))
+    assert approved_qty(d) == Decimal("0.01") and d.reason == "shrunk: to the quantity step"
+
+
 def test_when_cap_and_cash_allow_the_same_the_cap_is_named() -> None:
     [d] = review([buy("4")], state(cash="250"))  # both allow exactly 2.5 units
     assert approved_qty(d) == Decimal("2.5") and d.reason == "shrunk: to the position cap"
