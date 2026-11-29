@@ -245,6 +245,15 @@ def test_a_failed_tag_listing_stops_the_rollback_as_a_failure_not_as_nothing_rec
     assert (fake / "image").read_text() == NEW
 
 
+def test_rollback_skips_a_tag_dated_in_the_future_and_says_so(fake: Path) -> None:
+    (fake / "image").write_text(NEW)
+    recorded(fake, "previous-prod-99991231235959", "previous-prod-20261129102500")
+    result = run(fake, "cloudrun-job-rollback.sh", "prod")
+    assert result.returncode == 0, result.stderr
+    assert "ignoring previous-prod-99991231235959" in result.stderr
+    assert [c for c in calls(fake) if "images describe" in c and ":previous-prod-20261129102500 " in c]
+
+
 def test_rollback_never_uses_the_stale_fixed_tag(fake: Path) -> None:
     (fake / "image").write_text(NEW)
     recorded(fake, "previous-prod")

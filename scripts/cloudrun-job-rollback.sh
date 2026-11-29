@@ -24,7 +24,14 @@ if [ -z "$target" ]; then
   # The newest previous-<env>-<UTC time> tag the deploy recorded. The old fixed previous-<env>
   # tag is never used: it stopped moving after the first deploy and names a stale image.
   tags="$(gc artifacts docker tags list "$registry" --format='value(tag)')"  # a failed read stops here
-  tag="$(sed 's|.*/||' <<<"$tags" | grep -E "^previous-${env}-[0-9]{14}$" | sort | tail -n 1 || true)"
+  recorded="$(sed 's|.*/||' <<<"$tags" | grep -E "^previous-${env}-[0-9]{14}$" | sort || true)"
+  # A tag dated in the future would outrank every real deploy forever (the deployer can't delete
+  # tags): skip it loudly, never let it choose the target (security review, 2026-11-29).
+  latest_real="previous-${env}-$(date -u -d '+10 minutes' +%Y%m%d%H%M%S)"
+  for planted in $(awk -v max="$latest_real" '$0 > max' <<<"$recorded"); do
+    echo "::warning::rollback: ignoring ${planted}, dated in the future; report it to the owner" >&2
+  done
+  tag="$(awk -v max="$latest_real" '$0 <= max' <<<"$recorded" | tail -n 1)"
   [ -n "$tag" ] || { echo "rollback: no previous-${env}-<time> image recorded; the owner can name a digest" >&2; exit 1; }
   digest="$(gc artifacts docker images describe "${registry}:${tag}" --format='value(image_summary.digest)')"
   [ -n "$digest" ] || { echo "rollback: ${tag} names no image" >&2; exit 1; }
