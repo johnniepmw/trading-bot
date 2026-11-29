@@ -70,3 +70,5 @@ Trial 1's steps, gate and gate interpretations apply, with these readings fixed 
 A go allows only the hold-out run (criterion 4). If that passes too, the live job switches to
 quarterly signal dates in its own reviewed PR, with an ADR superseding ADR-0015's monthly
 signal date, before Phase 3's paper period starts.
+
+Runner: `PYTHONPATH=src uv run python -m research.run_backtest --trial 2 --data <folder> --report <file>`.

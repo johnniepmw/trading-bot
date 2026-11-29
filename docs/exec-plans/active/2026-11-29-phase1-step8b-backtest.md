@@ -115,4 +115,12 @@ with a gate recommendation. The hold-out is opened only after the owner's go-ahe
   drawdown 9.0% against 1/N's 15.9%). Lookahead check passed. Report in
   `docs/strategies/results/2026-11-29-development.md`; 14 rows in `research/trial-log.md`.
 
+- 2026-11-29 trial 2 (owner-approved spec `docs/strategies/trend-quarterly.md`, #92): the engine
+  gains `signal_months` (default every month: the live job and `tests/backtest/regression.json`
+  are unchanged); the runner gains `--trial 1|2` (required), trial 2's names (`t2-…`, configs
+  `…-q`), its pinned export, series start, evaluation start and 1,878 return days, trial 1's
+  logged Sharpes in the Deflated Sharpe (refused unless exactly 14 rows, 7 at 2x), the
+  lookahead check on its own rule, and a per-trial rerun guard. Evidence: `tests/backtest/
+  test_engine.py` (4 new), `tests/research/test_run_backtest.py` (8 new); 102 pass.
+
 ## Outcome
