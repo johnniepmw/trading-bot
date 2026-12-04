@@ -20,7 +20,7 @@ and Bank Rate is 4%, so cash is no longer dead money.
    different risk level from the v1 funds; SSAC stays a dashboard benchmark.
 
 ## Decision
-Option 2, for Specs A, B and C and every later strategy (the trend spec keeps its gate for
+Option 2, for Specs A to D and every later strategy (the trend spec keeps its gate for
 its existing results):
 1. **New criterion 5:** at 2x costs, CAGR **and** Sharpe both above 1/N-7's over the same
    window. 1/N-7 is equal weights in the seven v1 funds (VWRP, VUKE, EMIM, IGLT, VAGP, INXG,
@@ -39,8 +39,8 @@ its existing results):
 5. **Window and trial count:** daily specs use the full history, from the first month end
    at which the spec's minimum universe has 252 closes, to 2022-12-30. The part before
    2014-06-09, which no earlier trial touched, must also clear Sharpe 0.5 on its own. The
-   Deflated Sharpe counts the 14 earlier configurations plus every configuration of Specs A,
-   B and C, whatever order they run in.
+   Deflated Sharpe counts the 14 earlier configurations plus every configuration of Specs A
+   to D, whatever order they run in.
 
 Unchanged: criterion 1 (Sharpe above 0.5, Deflated Sharpe above 0.90), criterion 2
 (95th-percentile simulated drawdown at most 20%), criterion 4 (hold-out once, no worse than
@@ -51,6 +51,6 @@ base Sharpe), the bootstrap settings, £1,000 and seed 20261129.
 - Good: a pass means beating the free alternative, not just holding less of it; costs and
   cash match what the account actually pays and earns.
 - Bad / costs: a high bar; strategies that are in the market a small part of the time (Specs
-  B and C) pass criterion 5 only if their effect is strong. Costs are looser than before,
+  B, C and D) pass criterion 5 only if their effect is strong. Costs are looser than before,
   justified by measurement and re-checked automatically from live fills.
 - Revisit when: 20 live fills are measured, or capital grows enough to change the cost basis.

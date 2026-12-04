@@ -8,9 +8,9 @@
 ## Context
 Trials 1 and 2 were no-go. The owner wants experiments to be cheap and asked for the core to
 be re-architected first if needed. Today the trend rule is wired into the backtest engine,
-the live cycle, the ledger's columns, the backtest runner and the data export. Specs A, B
-and C need different decision days, universes, cost models, benchmarks and gate criteria,
-and Spec C needs minute bars. Adding them one by one would multiply special cases.
+the live cycle, the ledger's columns, the backtest runner and the data export. Specs A to D
+need different decision days, universes, cost models, benchmarks and gate criteria, and
+Specs C and D need minute bars. Adding them one by one would multiply special cases.
 
 ## Options considered
 1. **Bolt each spec onto the current code**: fastest for the first spec; every later

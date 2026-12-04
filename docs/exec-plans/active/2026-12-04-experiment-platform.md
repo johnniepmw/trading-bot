@@ -11,10 +11,11 @@
 After this work, a new strategy experiment should need only a strategy module, its spec in
 `docs/strategies/`, an experiment file and a registry line. Nothing in the engines, the
 experiment runner, the live cycle, the ledger or the dashboard should change. The proof: port
-the trend rule with identical results, then run the three approved specs as the platform's
+the trend rule with identical results, then run the four approved specs as the platform's
 first users. These are [Spec A, ETF rotation](../../strategies/etf-rotation.md) and
-[Spec B, turn-of-the-month](../../strategies/turn-of-month.md), both daily, and
-[Spec C, SPY intraday momentum](../../strategies/spy-intraday-momentum.md). All three use
+[Spec B, turn-of-the-month](../../strategies/turn-of-month.md), both daily, and two intraday
+specs: [Spec C, SPY intraday momentum](../../strategies/spy-intraday-momentum.md) and
+[Spec D, EUR/USD time-of-day](../../strategies/eurusd-time-of-day.md). All four use
 the [profit-first gate](../../adr/0022-profit-first-gate.md); the design is
 [ADR-0021](../../adr/0021-experiment-platform.md).
 
@@ -63,7 +64,7 @@ class Strategy(Protocol):
 
 ### 3. Data
 - `research/universe.toml` becomes a catalogue of instruments plus named universes
-  (`v1-seven`, `rotation-15`, `tom-four`, `spy`). Each instrument carries its symbols,
+  (`v1-seven`, `rotation-15`, `tom-four`, `spy`, `eurusd`). Each instrument carries its symbols,
   currency, asset class, exchange calendar (XLON or XNYS), venue and proxies. Experiments
   refer to a universe by name. This lets the platform run UK and US experiments side by side.
 - Proxies may be in USD; the loader converts them to GBP at the daily GBP/USD close. As now,
@@ -72,10 +73,12 @@ class Strategy(Protocol):
   calendars (for example `exchange_calendars`), checked against the sessions in the data.
 - Minute bars: an owner-run, standard-library-only script exports SPY 1-minute and daily bars
   from Alpaca (key from the environment), with development and hold-out in separate files and
-  a manifest of hashes, as `export_history.py` does. The data never enters the repo.
+  a manifest of hashes, as `export_history.py` does. A second owner-run script does the same
+  for EUR/USD 1-minute bid and ask bars from Dukascopy's free historical feed. The data never
+  enters the repo.
 - Data pools: for daily data, `untouched` (before 2014-06-09), `seen` (2014-06-09 to
-  2022-12-30) and `holdout` (2023 on); for minute data, development 2016-01-04 to 2022-12-30
-  and hold-out 2023 on. The hold-out is read only with the one-look flag.
+  2022-12-30) and `holdout` (2023 on); for minute data, development to 2022-12-30 (SPY from
+  2016-01-04, EUR/USD from 2008-01-02) and hold-out 2023 on. The hold-out is read only with the one-look flag.
 
 ### 4. Experiment runner (`research/run_experiment.py experiments/<name>.toml`)
 An experiment file names:
@@ -120,13 +123,13 @@ becomes one profile and `profit-first` (ADR-0022) another.
 - It runs minute-bar strategies with their own small contract: a signal from bars up to a
   timestamp, plus entry and exit times. It sits beside the daily engine and does not change the
   daily `Bar`, the live job or the risk layer.
-- It works in New York time on the XNYS calendar, skips early closes, and handles
-  daylight-saving changes and dividend adjustments.
+- It works in New York time, on the XNYS calendar for SPY and a weekday FX calendar for
+  EUR/USD, skips early closes, and handles daylight-saving changes and dividend adjustments.
 - It reuses the cost model, the cash series, the trial log, the criteria library and the
   report writer from steps 2 and 4.
-- Its first user is Spec C, as two trial sets: C1 (long-only) and C2 (long-short).
+- Its first users are Spec C, as two trial sets (C1 long-only, C2 long-short), and Spec D.
 
-### 7. Margin products and short selling (only if Spec C passes)
+### 7. Margin products and short selling (only if Spec C or D passes)
 - An IG adapter behind the existing broker interface, demo first: spread bets, guaranteed
   stops, closing positions.
 - The safeguards in [ADR-0023](../../adr/0023-margin-and-short-safeguards.md) are built and
@@ -134,8 +137,10 @@ becomes one profile and `profit-first` (ADR-0022) another.
   instruments only, at most 1x notional, a guaranteed stop on every position with at most 2%
   worst-case loss per trade, flat every night with a watchdog job, a kill switch that flattens,
   and chaos tests.
-- Then a scheduler for the US session (two triggers a day for Spec C) and paper trading on
-  IG's demo account. Live trading needs the owner to accept ADR-0023 first.
+- Then scheduled triggers at the specs' fixed times (two a day for Spec C, three for Spec D)
+  and paper trading on IG's demo account. Live trading needs the owner to accept ADR-0023
+  and allocate its ring-fenced capital first: IG's minimum bets mean roughly £5,000–7,000 at
+  no more than 1x, more than the bot's current £1,000.
 
 ## Acceptance criteria
 | # | Criterion (observable, pass/fail) | Evidence |
@@ -148,7 +153,7 @@ becomes one profile and `profit-first` (ADR-0022) another.
 | AC6 | On recorded fixtures, the live cycle makes the same orders for trend as before the change (golden test), and a shadow strategy never calls `broker.place` | tests |
 | AC7 | The ledger migration keeps every existing record readable, and the trend pages of the dashboard are unchanged | migration test; snapshot test |
 | AC8 | `ARCHITECTURE.md` is updated in the PRs that change structure; ADRs 0021 and 0022 (merged with this plan) stay accurate | docs-check; review |
-| AC9 | The intraday harness passes hand-computed fixtures for Spec C: signal and fill times across a daylight-saving change and an early close, dividend-adjusted previous closes, a missing-bar day staying flat | tests |
+| AC9 | The intraday harness passes hand-computed fixtures for Specs C and D: signal and fill times across a daylight-saving change (including the weeks when US and UK clocks differ) and an early close, dividend-adjusted previous closes, a missing-bar day staying flat, the 08:00 reversal in Spec D | tests |
 | AC10 | Step 7 only: no order path can open a margin position without a guaranteed stop, notional never exceeds 1x, and the watchdog closes a position left open by a killed job | property tests; chaos test on the demo account |
 
 ## Order of work
@@ -157,8 +162,8 @@ becomes one profile and `profit-first` (ADR-0022) another.
      and candidate proxies to the catalogue, and lets the export fetch USD proxies, GBP/USD
      and Bank Rate. The owner runs `--list`, picks proxies from first dates only, runs the
      export and keeps the archive.
-   - Alongside it, the Alpaca minute-bar export script. The owner creates a free Alpaca
-     account, then runs the script.
+   - Alongside it, the Alpaca minute-bar export script (the owner creates a free Alpaca
+     account, then runs it) and the Dukascopy EUR/USD export script (no account needed).
    - Neither depends on steps 1 to 3.
 1. Strategy contract, registry, helpers moved to `portfolio/`, engine generalised, trend
    ported (AC1 checked through the old runner first, AC3, AC4).
@@ -168,9 +173,9 @@ becomes one profile and `profit-first` (ADR-0022) another.
    AC7).
 4. Spec A: module and experiment file; run; results PR.
 5. Spec B: the same.
-6. Intraday harness and Spec C (C1 and C2): run; results PR (AC9).
-7. Only if C1 or C2 passes: step 7 of the design (AC10), then paper trading on IG's demo
-   account. C2 also needs the owner to accept ADR-0023.
+6. Intraday harness, then Spec C (C1 and C2) and Spec D: run; results PRs (AC9).
+7. Only if C1, C2 or D passes: step 7 of the design (AC10), then paper trading on IG's demo
+   account. Any short position (C2, D) needs ADR-0023's safeguards built and tested first.
 
 Shadow runs of Specs A and B start when step 3 lands, whatever the backtests show.
 
@@ -186,6 +191,12 @@ Shadow runs of Specs A and B start when step 3 lands, whatever the backtests sho
 - 2026-12-04, owner: short selling is allowed only with extremely robust downside protection.
   The safeguards are written as ADR-0023 (proposed). Spec C's long-short variant runs in
   research now, and may trade on paper or live only after ADR-0023 is accepted and built.
+- 2026-12-04, owner: add the EUR/USD time-of-day test as Spec D. The paper gives two readings
+  of the European session; the spec uses its own "whichever comes first" rule, which gives
+  02:00–08:00 New York time and matches its worked example.
+- IG's minimum spread bets (£1 a point on the US 500, £0.50 on the FTSE 100 and EUR/USD) need
+  roughly £5,000–7,000 at no more than 1x, so Specs C and D can go no further than paper
+  trading until the owner allocates ring-fenced capital (ADR-0023).
 - Each new strategy goes in through the plug-in contract. The `optimize` skill rules in
   AGENTS.md still apply.
 
@@ -199,9 +210,9 @@ ceilings beyond what an accepted ADR-0023 adds; ML; running two strategies live 
   record the drop.]
 - Keep `research/run_backtest.py` once AC1 passes? [Delete it, and replay trials through the
   new runner.]
-- IG's minimum guaranteed-stop distance and minimum bet for the US 500 spread bet. [Check on
+- IG's minimum guaranteed-stop distances for the US 500 and EUR/USD spread bets. [Check on
   the demo in step 7; ADR-0023's sizing rule adapts.]
 
 ## Progress log
-- 2026-12-04: plan, specs A–C and ADRs 0021–0023 written in the planning chat and committed
-  for review; work not started.
+- 2026-12-04: plan, specs A–D and ADRs 0021–0023 written in the planning chat and committed
+  for review in PR #96; work not started.

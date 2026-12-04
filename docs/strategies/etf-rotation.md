@@ -93,6 +93,6 @@ unchanged; criterion 3 is the claim above; criterion 5 (CAGR and Sharpe above 1/
 6. **5-year windows** overlap, stepped yearly from the evaluation start, plus one ending on
    2022-12-30.
 7. **Deflated Sharpe**: the trial set is the 14 earlier configurations plus every
-   configuration of Specs A, B and C, at 2x costs, whatever order the specs run in.
+   configuration of Specs A, B, C and D, at 2x costs, whatever order the specs run in.
 8. **Fixed inputs**: £1,000 starting capital, Trading 212's 0.001 quantity step, bootstrap
    seed 20261129.

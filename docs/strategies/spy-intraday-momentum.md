@@ -19,7 +19,7 @@ SPY over every last half-hour). That shows the morning signal adds value.
 | Item | Value |
 |---|---|
 | Research instrument | SPY, 1-minute and daily bars, adjusted for dividends so ex-dividend gaps don't create false signals |
-| Live instrument (only after a pass and paper trading) | IG US 500 daily funded spread bet in GBP per point: UK retail accounts generally can't buy SPY |
+| Live instrument (only after a pass and paper trading) | IG US 500 daily funded spread bet in GBP per point: UK retail accounts generally can't buy SPY. IG's minimum is £1 a point, about £7,000 of exposure at an index level of 7,000, so live trading at no more than 1x needs about that much ring-fenced capital (ADR-0023); until then Spec C is tested and paper-traded only |
 | Calendar | New York Stock Exchange sessions (XNYS), in New York time; early-close days are skipped |
 | Signal | r1 = SPY's price at 10:00 (close of the 09:59 bar) ÷ the previous session's official close − 1 |
 | C1 (base, long-only) | If r1 > 0, buy at the open of the 15:30 bar; otherwise stay flat |
@@ -70,5 +70,5 @@ strong.
 3. **A failed step stops the pipeline**; the hold-out stays closed.
 4. **Hold-out, once**: 2023-01-03 onward, compared with the worst development 5-year window.
 5. **Deflated Sharpe**: as [Spec A](etf-rotation.md), counting every configuration of Specs A,
-   B and C (C1 and C2).
+   B, C (C1 and C2) and D.
 6. **Fixed inputs**: £1,000 starting capital, bootstrap seed 20261129.
