@@ -4,8 +4,9 @@ Shapes and units from the owner's demo runs on 2026-11-23 (`scripts/t212_record.
 - `/equity/account/summary`: `currency`, `totalValue`, `cash.availableToTrade`;
 - `/equity/positions`: `instrument.{ticker,currency}`, `quantity`, `currentPrice` in the
   instrument's currency (pence for GBX funds, as fills are);
-- market orders: `{"ticker", "quantity" (negative to sell)}`, at most 3 decimal places
-  (more is refused as `quantity-precision-mismatch`); the reply is the order, status NEW;
+- market orders: `{"ticker", "quantity" (negative to sell)}`, on each fund's own quantity
+  step from `config/bot.toml` (finer is refused as `quantity-precision-mismatch`); the reply
+  is the order, status NEW;
 - `/equity/orders/{id}` answers only while an order is working; after that it is in the
   history (`history.py`).
 Trading 212 prices only held positions, so `quote` for anything else is a `NoQuoteError`.
@@ -114,13 +115,12 @@ class Trading212Broker:
         if not isinstance(order, ApprovedOrder):
             raise TypeError("the broker accepts only an ApprovedOrder")
         o = order.order
-        step = self._steps.get(o.instrument)
-        if step is None:
-            raise BrokerError(f"{o.instrument.ticker}: no quantity step configured")
+        ticker = self._tickers.broker(o.instrument)  # BrokerError outside the universe
+        step = self._steps[o.instrument]  # same keys as the tickers
         if o.quantity % step != 0:
             raise BrokerError(f"{o.instrument.ticker}: quantity {o.quantity} is finer than {step}")
         quantity = float(o.quantity if o.side is Side.BUY else -o.quantity)  # exact: a few decimals
-        body = {"ticker": self._tickers.broker(o.instrument), "quantity": quantity, "extendedHours": False}
+        body = {"ticker": ticker, "quantity": quantity, "extendedHours": False}
         reply = self._client.post("/equity/orders/market", body, "market")
         order_id = reply.get("id") if isinstance(reply, dict) else None
         if (
