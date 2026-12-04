@@ -33,7 +33,7 @@ from tradingbot.app.remote_ledger import LEDGER_OBJECT, LOCK_OBJECT, MARK_OBJECT
 from tradingbot.brokers.port import BrokerError
 from tradingbot.brokers.trading212.broker import Trading212Broker
 from tradingbot.brokers.trading212.client import DEMO_BASE, Trading212Client
-from tradingbot.config.load import load_config
+from tradingbot.config.load import BUNDLED, load_config
 from tradingbot.data.prices import DataError
 from tradingbot.ledger.store import IntentState, Ledger, LedgerError
 
@@ -274,6 +274,15 @@ def test_a_month_end_run_sends_orders_and_saves_everything(
     assert sent  # the synthetic prices put some funds in trend
     assert "run completed" in caplog.text
     assert store(set_up).info("locks", LOCK_OBJECT) is None
+
+
+def test_every_order_sent_is_on_its_funds_configured_step(set_up: Path) -> None:
+    # incident 2026-12-02: IGLT takes only 2 decimals; sizing must round each fund to its own step
+    assert job_at(set_up, RUN_DAY).run() == EXIT_OK
+    steps = {i.ticker: step for i, step in load_config(BUNDLED).universe.items()}
+    sent = fake_orders(set_up)
+    assert sent  # (this synthetic month end doesn't buy IGLT; the adapter tests cover it)
+    assert all(Decimal(o["quantity"]) % steps[o["ticker"]] == 0 for o in sent)
 
 
 def test_a_second_run_the_same_day_sends_nothing_more(set_up: Path) -> None:

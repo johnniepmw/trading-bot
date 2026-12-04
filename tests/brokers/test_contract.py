@@ -50,7 +50,7 @@ def fake() -> Harness:
 def trading212() -> Harness:
     sim = Trading212Sim(CASH, {"VWRPl_EQ": VWRP_PRICE, "SGLNl_EQ": SGLN_PRICE})
     client = Trading212Client(sim, "key:secret", clock=lambda: 0.0, sleep=lambda _: None)
-    broker = Trading212Broker(client, frozenset({VWRP, SGLN}), clock=lambda: NOW)
+    broker = Trading212Broker(client, {VWRP: Decimal("0.001"), SGLN: Decimal("0.001")}, clock=lambda: NOW)
 
     def close() -> None:
         sim.market_open = False

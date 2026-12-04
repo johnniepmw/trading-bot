@@ -14,7 +14,7 @@ Trading 212 prices only held positions, so `quote` for anything else is a `NoQuo
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from decimal import Decimal
 
@@ -33,7 +33,6 @@ from tradingbot.domain.market import Instrument, Position, Side
 from tradingbot.domain.money import Currency, Money
 
 _ORDER_ID = re.compile(r"[0-9]{1,20}")
-STEP = Decimal("0.001")  # finer quantities are refused (owner's demo run, 2026-11-23)
 
 
 def _object(raw: object, what: str) -> dict[str, object]:
@@ -44,10 +43,16 @@ def _object(raw: object, what: str) -> dict[str, object]:
 
 class Trading212Broker:
     def __init__(
-        self, client: Trading212Client, universe: frozenset[Instrument], clock: Callable[[], datetime]
+        self,
+        client: Trading212Client,
+        steps: Mapping[Instrument, Decimal],
+        clock: Callable[[], datetime],
     ) -> None:
+        """`steps`: each fund's quantity step from the config (Trading 212's precision differs
+        by fund: IGLT takes 2 decimals, most take 3; incident 2026-12-02)."""
         self._client = client
-        self._tickers = Tickers(universe)
+        self._tickers = Tickers(frozenset(steps))
+        self._steps = dict(steps)
         self._clock = clock
 
     def account(self) -> AccountSnapshot:
@@ -109,9 +114,12 @@ class Trading212Broker:
         if not isinstance(order, ApprovedOrder):
             raise TypeError("the broker accepts only an ApprovedOrder")
         o = order.order
-        if o.quantity != o.quantity.quantize(STEP):
-            raise BrokerError(f"{o.instrument.ticker}: quantity {o.quantity} is finer than {STEP}")
-        quantity = float(o.quantity if o.side is Side.BUY else -o.quantity)  # exact: 3 decimals
+        step = self._steps.get(o.instrument)
+        if step is None:
+            raise BrokerError(f"{o.instrument.ticker}: no quantity step configured")
+        if o.quantity % step != 0:
+            raise BrokerError(f"{o.instrument.ticker}: quantity {o.quantity} is finer than {step}")
+        quantity = float(o.quantity if o.side is Side.BUY else -o.quantity)  # exact: a few decimals
         body = {"ticker": self._tickers.broker(o.instrument), "quantity": quantity, "extendedHours": False}
         reply = self._client.post("/equity/orders/market", body, "market")
         order_id = reply.get("id") if isinstance(reply, dict) else None

@@ -23,6 +23,8 @@ from .t212_sim import NOW, Trading212Sim
 
 VWRP = Instrument("VWRP", Currency.GBP)
 SGLN = Instrument("SGLN", Currency.GBX)
+IGLT = Instrument("IGLT", Currency.GBP)
+STEPS = {VWRP: Decimal("0.001"), SGLN: Decimal("0.001"), IGLT: Decimal("0.01")}  # owner's probe, 2026-12-04
 
 
 class Canned:
@@ -44,7 +46,7 @@ class Canned:
 
 def broker(transport: object) -> Trading212Broker:
     client = Trading212Client(transport, "k:s", clock=lambda: 0.0, sleep=lambda _: None)  # type: ignore[arg-type]
-    return Trading212Broker(client, frozenset({VWRP, SGLN}), clock=lambda: NOW)
+    return Trading212Broker(client, STEPS, clock=lambda: NOW)
 
 
 def position(ticker: str = "VWRPl_EQ", currency: str = "GBP", **changes: object) -> dict[str, object]:
@@ -148,6 +150,20 @@ def test_a_sell_is_sent_as_a_negative_quantity() -> None:
     assert canned.sent == [{"ticker": "SGLNl_EQ", "quantity": -0.123, "extendedHours": False}]
 
 
+def test_an_iglt_quantity_finer_than_its_own_step_is_never_sent() -> None:
+    # incident 2026-12-02: Trading 212 refused a 3-decimal IGLT buy (quantity-precision-mismatch)
+    canned = Canned({})
+    with pytest.raises(BrokerError, match=r"finer than 0\.01"):
+        broker(canned).place(ApprovedOrder(Order(IGLT, Side.BUY, Decimal("1.234"))))
+    assert canned.sent == []
+
+
+def test_an_iglt_quantity_on_its_step_is_sent() -> None:
+    canned = Canned({"/equity/orders/market": {"id": 8}})
+    assert broker(canned).place(ApprovedOrder(Order(IGLT, Side.BUY, Decimal("1.23")))) == "8"
+    assert canned.sent == [{"ticker": "IGLTl_EQ", "quantity": 1.23, "extendedHours": False}]
+
+
 def test_a_quantity_finer_than_the_step_is_never_sent() -> None:
     canned = Canned({})
     with pytest.raises(BrokerError, match="finer"):
@@ -183,7 +199,7 @@ def test_a_crash_after_sending_is_found_however_late_the_next_run(tmp_path: Path
     broker(sim).place(ApprovedOrder(order))
     later = Trading212Broker(
         Trading212Client(sim, "k:s", clock=lambda: 0.0, sleep=lambda _: None),
-        frozenset({VWRP, SGLN}),
+        STEPS,
         clock=lambda: NOW + timedelta(days=days_later),
     )
     assert reconcile(later, ledger).clean

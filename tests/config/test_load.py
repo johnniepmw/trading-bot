@@ -134,6 +134,21 @@ def test_the_bundled_calendar_lists_englands_eight_closures_each_year() -> None:
     assert [sum(d.year == y for d in holidays) for y in (2026, 2027)] == [8, 8]
 
 
+def test_the_bundled_quantity_steps_match_trading_212s() -> None:
+    # the owner's probe (scripts/t212_record.py --order), 2026-11-23 (SGLN) and 2026-12-04 (the
+    # rest): IGLT refuses 3 decimals; VWRP takes 4, but 0.001 is safe
+    steps = {i.ticker: str(step) for i, step in load_config(BUNDLED).universe.items()}
+    assert steps == {
+        "VWRP": "0.001",
+        "VUKE": "0.001",
+        "EMIM": "0.001",
+        "IGLT": "0.01",
+        "VAGP": "0.001",
+        "INXG": "0.001",
+        "SGLN": "0.001",
+    }
+
+
 def test_the_bundled_units_match_the_data_sources_quotes() -> None:
     # scripts/eodhd_check.py, 2026-11-22: IGLT 9.47 and INXG 10.46 are pounds; EMIM and SGLN pence
     units = {i.ticker: i.currency.value for i in load_config(BUNDLED).universe}
