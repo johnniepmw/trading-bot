@@ -295,12 +295,12 @@ def test_the_lookahead_check_catches_signals_that_peek_ahead(
 
     from tradingbot.backtest import engine  # noqa: PLC0415
 
-    honest = engine.signals
+    honest = engine.MarketView
 
-    def peeking(history, as_of, days=210):  # type: ignore[no-untyped-def]
-        return honest(history, as_of + timedelta(days=5), days)
+    def peeking(history, as_of, cash_rate=None):  # type: ignore[no-untyped-def]
+        return honest(history, as_of + timedelta(days=5), cash_rate)
 
-    monkeypatch.setattr(engine, "signals", peeking)
+    monkeypatch.setattr(engine, "MarketView", peeking)
     history = rb.load_trade_history(export, rb.verify(export))
     days = sorted({b.day for bars in history.values() for b in bars})
     month_ends = sorted(m for m in month_end_days(days) if m >= rb.evaluation_start(history))
@@ -507,3 +507,56 @@ def test_trial_1_rows_dont_block_trial_2s_first_run_but_trial_2_rows_do(
     text = report.read_text()
     assert "strategy trial 2" in text and "14 configurations" in text and "trial 1's logged runs" in text
     assert rb.main(two) == 2  # a second trial 2 run needs a reason
+
+
+# --- replays (experiment platform AC1): the same figures, nothing logged ---------------------
+def _without_replay_note(text: str) -> str:
+    return text.replace(f"\n\n{rb.REPLAY_NOTE}", "")
+
+
+def test_a_replay_reproduces_the_report_and_logs_nothing(
+    tmp_path: Path, export: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rb, "tree_is_clean", lambda: True)
+    log, first, again = tmp_path / "trial-log.md", tmp_path / "first.md", tmp_path / "again.md"
+    common = ["--trial", "1", "--data", str(export), "--trial-log", str(log)]
+    assert rb.main([*common, "--report", str(first)]) == 0
+    logged = log.read_text()
+    assert rb.main([*common, "--report", str(again), "--replay"]) == 0
+    assert log.read_text() == logged
+    assert rb.REPLAY_NOTE in again.read_text()
+    assert _without_replay_note(again.read_text()) == _without_replay_note(first.read_text())
+
+
+def test_a_replay_of_trial_2_counts_the_rows_logged_when_it_ran(
+    tmp_path: Path, export: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rb, "tree_is_clean", lambda: True)
+    monkeypatch.setitem(rb.TRIAL_SETS, 2, UNPINNED_2)
+    log, first, again = tmp_path / "trial-log.md", tmp_path / "first.md", tmp_path / "again.md"
+    one = ["--trial", "1", "--data", str(export), "--trial-log", str(log), "--report", str(tmp_path / "1.md")]
+    two = ["--trial", "2", "--data", str(export), "--trial-log", str(log)]
+    assert rb.main(one) == 0
+    assert rb.main([*two, "--report", str(first)]) == 0
+    assert rb.main([*two, "--report", str(again), "--replay"]) == 0
+    assert _without_replay_note(again.read_text()) == _without_replay_note(first.read_text())
+
+
+def test_a_replay_of_a_trial_that_never_ran_is_refused(
+    tmp_path: Path, export: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rb, "tree_is_clean", lambda: True)
+    log, report = tmp_path / "trial-log.md", tmp_path / "report.md"
+    args = ["--trial", "1", "--data", str(export), "--report", str(report), "--trial-log", str(log)]
+    assert rb.main([*args, "--replay"]) == 2
+    assert not log.exists() and not report.exists()
+
+
+def test_a_replay_cant_also_be_a_rerun(
+    tmp_path: Path, export: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = ["--trial", "1", "--data", str(export), "--report", str(tmp_path / "r.md")]
+    with pytest.raises(SystemExit) as exit_:
+        rb.main([*args, "--replay", "--rerun-reason", "x"])
+    assert exit_.value.code == 2
+    assert "not allowed with argument" in capsys.readouterr().err

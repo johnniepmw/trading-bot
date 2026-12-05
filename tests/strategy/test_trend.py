@@ -9,7 +9,8 @@ from hypothesis import strategies as st
 from tests.bars import bars, weekdays
 from tradingbot.domain.market import Instrument
 from tradingbot.domain.money import Currency
-from tradingbot.strategy.trend import SMA_DAYS, in_trend, month_end_days, signals
+from tradingbot.strategy.base import MarketView
+from tradingbot.strategy.trend import SMA_DAYS, TrendParams, TrendStrategy, in_trend, month_end_days, signals
 
 VWRP = Instrument("VWRP", Currency.GBP)
 IGLT = Instrument("IGLT", Currency.GBX)
@@ -76,3 +77,43 @@ def test_signals_do_not_depend_on_bar_order() -> None:
 def test_the_average_window_must_be_at_least_two_days(bad: int) -> None:
     with pytest.raises(ValueError, match="days"):
         in_trend([100.0] * 300, bad)
+
+
+# --- the trend plug-in (experiment platform step 1) ------------------------------------------
+def test_the_plugin_warms_up_on_the_longer_of_its_average_and_the_volatility_window() -> None:
+    assert TrendStrategy(TrendParams()).warmup_closes() == 210
+    assert TrendStrategy(TrendParams(sma_days=40)).warmup_closes() == 61
+
+
+def test_the_plugin_decides_at_month_ends_or_only_the_chosen_months() -> None:
+    days = weekdays(date(2020, 1, 1), 300)
+    assert TrendStrategy(TrendParams()).decision_days(days) == set(month_end_days(days))
+    quarterly = TrendStrategy(TrendParams(signal_months=frozenset({3, 6, 9, 12})))
+    assert {d.month for d in quarterly.decision_days(days)} == {3, 6, 9, 12}
+
+
+def test_the_plugin_holds_a_full_sleeve_of_a_calm_rising_fund_and_reports_why() -> None:
+    closes = [100.0 + t * 0.01 for t in range(220)]
+    view = MarketView({VWRP: bars(VWRP, closes)}, weekdays(date(2020, 1, 1), 220)[-1])
+    targets = TrendStrategy(TrendParams()).targets(view)
+    assert targets.weights == {VWRP: 0.25}
+    assert targets.details[VWRP] == {
+        "close": closes[-1],
+        "average": sum(closes[-210:]) / 210,
+        "in_trend": True,
+        "scale": 1.0,
+    }
+
+
+def test_the_plugin_leaves_a_falling_fund_in_cash_without_a_scale() -> None:
+    closes = [200.0 - t * 0.1 for t in range(220)]
+    view = MarketView({VWRP: bars(VWRP, closes)}, weekdays(date(2020, 1, 1), 220)[-1])
+    targets = TrendStrategy(TrendParams()).targets(view)
+    assert targets.weights == {VWRP: 0.0}
+    assert targets.details[VWRP]["in_trend"] is False
+    assert targets.details[VWRP]["scale"] is None
+
+
+def test_the_plugin_reports_no_average_before_enough_closes() -> None:
+    view = MarketView({VWRP: bars(VWRP, [100.0] * 5)}, date(2020, 1, 7))
+    assert TrendStrategy(TrendParams()).targets(view).details[VWRP]["average"] is None
