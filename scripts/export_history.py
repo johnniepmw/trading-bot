@@ -24,12 +24,12 @@ The export:
 - cross-checks every EODHD series against Yahoo's on daily returns over their common days,
   and their price levels on the last common day (pounds read as pence): too many
   disagreeing days, any single day more than 10% apart, too little coverage, too few days,
-  a level gap or EODHD history starting well after Yahoo's (a free-plan key returns only a
-  year) refuses the export (--accept-problems overrides; the manifest records it). The
+  a level gap or EODHD history starting over a year after Yahoo's (or a month after it and
+  about a year before today: a free-plan key) refuses the export (--accept-problems overrides; the manifest records it). The
   series with no EODHD symbol is Yahoo's alone, and the manifest says so. It needs the paid
   plan; one EODHD call per series (30 with the proxies chosen 2026-12-05: 17 funds, 13 proxies).
   After the paid month, don't run it. A free-plan key is recognised on the first series (its
-  history starts a year ago, well after Yahoo's) and the export stops there, before spending
+  history starts about a year ago, over a month after Yahoo's) and the export stops there, before spending
   more of the 20 daily calls prod shares; run it after a completed 07:15 prod run and never on
   a month end's action day (ADR-0018);
 - writes the development and hold-out periods to separate folders with a manifest (sources,
@@ -97,7 +97,9 @@ HARD_DAY_LIMIT = 0.10  # any single day further apart than this is a problem (a 
 MIN_COVERAGE = 0.90  # the second source must cover this share of the series' days in its window
 MIN_CHECKED_DAYS = 200  # fewer compared days means the second source's window shrank
 MAX_LEVEL_GAP = 0.02  # last common close: a bigger gap means different units or a wrong series
-MAX_START_GAP_DAYS = 31  # EODHD starting later than Yahoo by more than this: a short or free-plan history
+MAX_START_GAP_DAYS = 31  # EODHD starting later than Yahoo by more than this, and...
+FREE_PLAN_DAYS = 400  # ...within this of today: a free-plan key (it returns about a year)
+MAX_LATE_START_DAYS = 366  # EODHD starting later than Yahoo by more than this loses history: a problem
 MAX_DAILY_RATIO = 10.0  # a 10x close-to-close move is a data error (pounds read as pence)
 MAX_OPEN_CLOSE_GAP = 0.20  # opens and closes must be adjusted alike
 MAX_SKIPPED_SHARE = 0.01  # more unusable rows than this is a problem
@@ -586,7 +588,14 @@ def _export_series(
     return values, info, problems
 
 
-def _cross_check(used: Series, yahoo: Series) -> tuple[dict[str, Any], list[str]]:
+def _free_plan(used: Series, yahoo: Series, today: date) -> bool:
+    """EODHD's history starts well after Yahoo's and about a year before today: an expired
+    paid plan. A paid series may simply start a little later (VJPN.LSE: a month, in 2013)."""
+    late = (used.bars[0].day - yahoo.bars[0].day).days > MAX_START_GAP_DAYS
+    return late and (today - used.bars[0].day).days <= FREE_PLAN_DAYS
+
+
+def _cross_check(used: Series, yahoo: Series, today: date) -> tuple[dict[str, Any], list[str]]:
     """EODHD's series against Yahoo's: daily returns, the last common day's level, and where
     each history starts."""
     second = {b.day: b.close for b in yahoo.bars}
@@ -611,10 +620,15 @@ def _cross_check(used: Series, yahoo: Series) -> tuple[dict[str, Any], list[str]
             f"{used.symbol}: EODHD's history from {used.bars[0].day} to {yahoo.bars[0].day} has no"
             " Yahoo data to check it"
         )
-    if (used.bars[0].day - yahoo.bars[0].day).days > MAX_START_GAP_DAYS:
+    late = (used.bars[0].day - yahoo.bars[0].day).days
+    if _free_plan(used, yahoo, today):
         problems.append(
             f"{used.symbol}: EODHD starts {used.bars[0].day}, Yahoo {yahoo.bars[0].day}"
             " (a free-plan key returns only a year)"
+        )
+    elif late > MAX_LATE_START_DAYS:
+        problems.append(
+            f"{used.symbol}: EODHD starts {used.bars[0].day}, {late} days after Yahoo's {yahoo.bars[0].day}"
         )
     return check, problems
 
@@ -638,9 +652,9 @@ def _export_fund(  # noqa: PLR0913, PLR0917 - the export's inputs
         s, check = yahoo, {"used": f"Yahoo {source.yahoo}", "cross_check": "none (Yahoo alone)"}
         if source.eodhd is not None:
             s = fetch_eodhd(source.eodhd, eodhd_key, opener, today, yahoo.currency)
-            check, found = _cross_check(s, yahoo)
+            check, found = _cross_check(s, yahoo, today)
             problems += found
-            if (s.bars[0].day - yahoo.bars[0].day).days > MAX_START_GAP_DAYS and not accept_problems:
+            if _free_plan(s, yahoo, today) and not accept_problems:
                 raise ExportError(  # a free-plan key: stop before spending more of prod's daily calls
                     f"{s.symbol}: EODHD starts {s.bars[0].day}, Yahoo {yahoo.bars[0].day}; a free-plan key"
                     " returns only a year, so the export stopped before any further EODHD call"

@@ -513,7 +513,7 @@ def test_a_yahoo_only_series_still_has_its_dividends_checked(tmp_path: Path) -> 
 def test_eodhd_history_before_yahoos_is_named_as_unchecked() -> None:
     early = ex.Bar(date(2022, 10, 3), 99.0, 99.0)
     _, problems = ex._cross_check(
-        ex.Series("AAA.LSE", "GBP", [early, *BARS]), ex.Series("AAA.L", "GBP", BARS)
+        ex.Series("AAA.LSE", "GBP", [early, *BARS]), ex.Series("AAA.L", "GBP", BARS), TODAY
     )
     assert any("no Yahoo data to check it" in p for p in problems)
 
@@ -531,16 +531,30 @@ def test_a_level_gap_from_yahoo_is_a_problem() -> None:
     used = ex.Series(
         "AAA.LSE", "GBP", [ex.Bar(b.day, b.open * 100, b.close * 100) for b in BARS]
     )  # pence as pounds
-    _, problems = ex._cross_check(used, ex.Series("AAA.L", "GBP", BARS))
+    _, problems = ex._cross_check(used, ex.Series("AAA.L", "GBP", BARS), TODAY)
     assert any("different units" in p for p in problems)
 
 
-def test_eodhd_history_starting_well_after_yahoos_is_a_problem() -> None:
-    early = ex.Bar(date(2022, 10, 3), 99.0, 99.0)
+def start_problems(yahoo_first: date, today: date) -> list[str]:
+    early = ex.Bar(yahoo_first, 99.0, 99.0)
     _, problems = ex._cross_check(
-        ex.Series("AAA.LSE", "GBP", BARS), ex.Series("AAA.L", "GBP", [early, *BARS])
+        ex.Series("AAA.LSE", "GBP", BARS), ex.Series("AAA.L", "GBP", [early, *BARS]), today
     )
-    assert any("free-plan key" in p for p in problems)
+    return problems
+
+
+def test_eodhd_history_starting_within_a_year_of_today_and_after_yahoos_looks_like_a_free_plan() -> None:
+    assert any("free-plan key" in p for p in start_problems(date(2022, 10, 3), today=date(2023, 6, 1)))
+
+
+def test_eodhd_history_starting_a_month_after_yahoos_years_ago_is_no_problem() -> None:
+    # VJPN.LSE in the owner's run: EODHD from 2013-06-24, Yahoo from 2013-05-21
+    assert start_problems(date(2022, 11, 25), today=date(2026, 12, 5)) == []
+
+
+def test_eodhd_history_starting_over_a_year_after_yahoos_is_a_problem() -> None:
+    problems = start_problems(date(2021, 6, 1), today=date(2026, 12, 5))
+    assert problems == ["AAA.LSE: EODHD starts 2022-12-29, 576 days after Yahoo's 2021-06-01"]
 
 
 def test_the_key_is_never_written(tmp_path: Path) -> None:
@@ -986,9 +1000,18 @@ def test_a_free_plan_key_stops_the_export_before_any_further_eodhd_call(tmp_path
     }
     p["AAA.L"] = yahoo([date(2022, 10, 3), *DAYS], [99.0, *CLOSES])  # Yahoo three months earlier
     fetched: list[str] = []
+    soon = date(2023, 6, 1)  # EODHD's history starts within a year of the run: a free-plan key
     with pytest.raises(ex.ExportError, match="stopped before any further EODHD call"):
-        ex.export([FUND, second], date(2023, 1, 1), tmp_path / "e", opener(p, fetched), TODAY, eodhd_key=KEY)
+        ex.export([FUND, second], date(2023, 1, 1), tmp_path / "e", opener(p, fetched), soon, eodhd_key=KEY)
     assert [u for u in fetched if "BBB.LSE" in u] == []
+
+
+def test_a_paid_key_with_a_series_starting_a_month_after_yahoos_carries_on(tmp_path: Path) -> None:
+    # VJPN.LSE in the owner's run (2026-12-05) stopped the export as if the key had lapsed
+    p = {"AAA.L": yahoo([date(2022, 11, 25), *DAYS], [99.0, *CLOSES]), "AAA.LSE": eodhd(DAYS, CLOSES)}
+    manifest = ex.export([FUND], date(2023, 1, 1), tmp_path / "e", opener(p), TODAY, eodhd_key=KEY)
+    assert manifest["problems"] == []
+    assert manifest["funds"]["AAA"]["sources"]["AAA.LSE"]["eodhd_from"] == "2022-12-29"
 
 
 def test_a_trade_line_priced_in_dollars_is_a_problem(tmp_path: Path) -> None:

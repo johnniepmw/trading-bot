@@ -76,3 +76,9 @@ lapses.
   to that day's close; the alternative was no history before Yahoo's 2009 start.
 - The owner agreed on PR #100: rerun with `--accept-problems` if every problem is "has no Yahoo
   data to check it" (runbook step 6).
+- The second run stopped at `VJPN.LSE: EODHD starts 2013-06-24, Yahoo 2013-05-21; a free-plan
+  key ...`: the free-plan check took any EODHD start over 31 days after Yahoo's for an expired
+  key. Fix (follow-up PR): only a start about a year before today (within 400 days) is read as a
+  free-plan key and stops the export; a paid series starting up to a year after Yahoo's is
+  recorded (`eodhd_from`, `yahoo_from`), and over a year is a problem. VJPN's missing month is
+  covered by EWJ, spliced at EODHD's first VJPN day.
