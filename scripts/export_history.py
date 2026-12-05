@@ -164,6 +164,7 @@ class Series:
     yield_: float = 0.0  # implied yearly dividend yield from the adjustment factor
     yearly: dict[int, float] = field(default_factory=dict)  # the same, year end to year end
     opens_filled: int = 0  # rows with no open, where the close stands in (EODHD only)
+    bad_opens: list[date] = field(default_factory=list)  # opens far from their closes, replaced likewise
 
 
 def without_query(url: str) -> str:
@@ -352,6 +353,7 @@ def fetch_eodhd(symbol: str, key: str, opener: Opener, today: date, currency: st
         raise ExportError(f"{symbol}: unexpected EODHD response ({type(error).__name__})") from None
     by_day: dict[date, tuple[Bar, float]] = {}
     skipped = opens_filled = 0
+    bad_opens: list[date] = []
     for day, open_, close, adj in rows:
         if day >= today:
             continue  # today's partial bar isn't a fault
@@ -360,12 +362,16 @@ def fetch_eodhd(symbol: str, key: str, opener: Opener, today: date, currency: st
             continue
         has_open = _finite_positive(open_)  # older LSE rows can lack an open: the close stands in
         opens_filled += not has_open
+        if has_open and abs(open_ / close - 1) > MAX_OPEN_CLOSE_GAP:  # or have a wrong one: likewise
+            bad_opens.append(day)
+            has_open = False
         factor = adj / close
         by_day[day] = (Bar(day, (open_ if has_open else close) * factor, adj), factor)
     if not by_day:
         raise ExportError(f"{symbol}: no EODHD data")
     series = _series(symbol, currency, by_day, skipped)
     series.opens_filled = opens_filled
+    series.bad_opens = sorted(set(bad_opens))
     return series
 
 
@@ -639,11 +645,17 @@ def _export_fund(  # noqa: PLR0913, PLR0917 - the export's inputs
                 )
         if (problem := yield_problem(source, s)) is not None:
             problems.append(problem)
+        if len(s.bad_opens) > MAX_SKIPPED_SHARE * len(s.bars):
+            problems.append(
+                f"{s.symbol}: {len(s.bad_opens)} of {len(s.bars)} opens are far from their closes"
+                " (the close stands in)"
+            )
         if s.skipped > MAX_SKIPPED_SHARE * (len(s.bars) + s.skipped):
             problems.append(f"{s.symbol}: {s.skipped} of {len(s.bars) + s.skipped} rows skipped as unusable")
         checks[s.symbol] = check | {
             "skipped_rows": s.skipped,
             "opens_filled": s.opens_filled,
+            "bad_opens": [d.isoformat() for d in s.bad_opens],
             "implied_yield": s.yield_,
             "yearly_yield": s.yearly,
         }

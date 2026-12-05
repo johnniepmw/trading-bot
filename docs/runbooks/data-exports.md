@@ -38,7 +38,11 @@ browser tab doesn't stop a long run.
    key it stops after the first fund rather than spending prod's 20 daily calls.
 5. `gcloud storage cp -r ~/history-export-<date> gs://<your-private-bucket>/history-<date>`
 6. If it refuses with data problems, send the agent the problem lines (they name symbols and
-   dates, not account data). Don't use `--accept-problems` without agreeing it first.
+   dates, not account data). Don't use `--accept-problems` without agreeing it first. Agreed by
+   the owner on PR #100 (2026-12-05): if every problem says EODHD's history "has no Yahoo data to
+   check it" (Yahoo's London data starts in 2009), rerun into a new folder with
+   `--accept-problems`. A few EODHD opens far from their closes (older LSE data) are replaced by
+   the close and listed under `bad_opens` in the manifest; more than 1% of a series is a problem.
 
 ## 2. Alpaca SPY minute bars: Spec C (free account)
 1. Open a free account at alpaca.markets. A paper-trading account is enough: market-data

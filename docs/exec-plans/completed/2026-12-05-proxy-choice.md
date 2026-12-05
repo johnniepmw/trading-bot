@@ -63,3 +63,14 @@ lapses.
   starts earlier (ISF, IUSA, IEUX, MIDD, PHAU, IWDP, EQQQ) is reported as "has no Yahoo data to
   check it", and the export writes nothing. Whether to rerun with `--accept-problems` then is
   the owner's call (asked in the PR); the manifest would record each problem.
+
+## Follow-up: the owner's first export run (2026-12-05)
+- The run stopped at `ISF.LSE 2002-07-12: open 234.63 far from close 162.99`. EODHD's ISF history
+  starts in 2002, before Yahoo's, and older LSE opens can be wrong as they can be missing.
+- Fix (follow-up PR): an EODHD open more than 20% from its close is treated like a missing open,
+  as the export already treats missing ones: the close stands in, the day is listed under
+  `bad_opens` in the manifest, and more than 1% of a series' rows is a problem. Yahoo-only
+  series and 10x close jumps still refuse. A close-for-open on a rare day moves a backtest fill
+  to that day's close; the alternative was no history before Yahoo's 2009 start.
+- The owner agreed on PR #100: rerun with `--accept-problems` if every problem is "has no Yahoo
+  data to check it" (runbook step 6).

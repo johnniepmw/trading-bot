@@ -330,10 +330,11 @@ def test_an_eodhd_10x_jump_is_refused() -> None:
         ex.fetch_eodhd("AAA.LSE", KEY, opener({"AAA.LSE": eodhd(DAYS[:2], [100.0, 10_000.0])}), TODAY, "GBP")
 
 
-def test_an_eodhd_open_far_from_its_close_is_refused() -> None:
-    rows = [{"date": "2022-12-29", "open": 150.0, "close": 100.0, "adjusted_close": 100.0}]
-    with pytest.raises(ex.ExportError, match="open"):
-        ex.fetch_eodhd("AAA.LSE", KEY, opener({"AAA.LSE": json.dumps(rows).encode()}), TODAY, "GBP")
+def test_an_eodhd_open_far_from_its_close_is_replaced_by_the_close_and_recorded() -> None:
+    # ISF.LSE 2002-07-12 in the owner's run: older LSE opens can be wrong, as they can be missing
+    rows = [{"date": "2022-12-29", "open": 150.0, "close": 200.0, "adjusted_close": 100.0}]
+    s = ex.fetch_eodhd("AAA.LSE", KEY, opener({"AAA.LSE": json.dumps(rows).encode()}), TODAY, "GBP")
+    assert (s.bars, s.opens_filled, s.bad_opens) == ([ex.Bar(DAYS[0], 100.0, 100.0)], 0, [DAYS[0]])
 
 
 def test_an_eodhd_row_without_an_open_keeps_its_close_and_is_counted() -> None:
@@ -1029,7 +1030,7 @@ def test_a_bad_eodhd_open_still_refuses_the_export(tmp_path: Path) -> None:
     rows = json.loads(eodhd(DAYS, CLOSES))
     rows[2]["open"] = CLOSES[2] * 0.7
     pages_ = {"AAA.L": yahoo(DAYS, CLOSES), "AAA.LSE": json.dumps(rows).encode()}
-    with pytest.raises(ex.ExportError, match="far from close"):
+    with pytest.raises(ex.ExportError, match="far from their closes"):
         ex.export([FUND], date(2023, 1, 1), tmp_path / "out", opener(pages_), TODAY, eodhd_key=KEY)
 
 
@@ -1089,3 +1090,31 @@ def test_a_bad_yahoo_open_on_gbp_usd_doesnt_stop_the_export(tmp_path: Path) -> N
     )
     assert manifest["problems"] == []
     assert (tmp_path / "out" / "holdout" / "series" / "GBPUSD.csv").exists()
+
+
+# --- the owner's export run, 2026-12-05: a bad EODHD open (ISF.LSE 2002-07-12) ----------------
+def eodhd_with_bad_opens(count: int) -> bytes:
+    rows = json.loads(eodhd(DAYS, CLOSES))
+    for row in rows[:count]:
+        row["open"] = row["close"] * 1.5
+    return json.dumps(rows).encode()
+
+
+def test_a_rare_bad_eodhd_open_doesnt_stop_the_export_and_is_in_the_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ex, "MAX_SKIPPED_SHARE", 0.25)  # one bad open in five rows is "rare" here
+    pages_ = {"AAA.L": yahoo(DAYS, CLOSES), "AAA.LSE": eodhd_with_bad_opens(1)}
+    manifest = ex.export([FUND], date(2023, 1, 1), tmp_path / "out", opener(pages_), TODAY, eodhd_key=KEY)
+    assert manifest["problems"] == []
+    assert manifest["funds"]["AAA"]["sources"]["AAA.LSE"]["bad_opens"] == [DAYS[0].isoformat()]
+    first = (tmp_path / "out" / "dev" / "AAA.csv").read_text().splitlines()[1]
+    assert first == f"{DAYS[0].isoformat()},{CLOSES[0]:.6f},{CLOSES[0]:.6f},GBP"
+
+
+def test_many_bad_eodhd_opens_are_a_problem(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ex, "MAX_SKIPPED_SHARE", 0.25)
+    pages_ = {"AAA.L": yahoo(DAYS, CLOSES), "AAA.LSE": eodhd_with_bad_opens(2)}
+    with pytest.raises(ex.ExportError, match=r"AAA\.LSE: 2 of 5 opens are far from their closes"):
+        ex.export([FUND], date(2023, 1, 1), tmp_path / "out", opener(pages_), TODAY, eodhd_key=KEY)
+    assert not (tmp_path / "out").exists()
