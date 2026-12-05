@@ -1,7 +1,7 @@
 # Experiment platform step 0: the data exports
 
-- **Status**: blocked (owner decision: /approve-risk on #98)
-- **Parent**: [experiment platform plan](2026-12-04-experiment-platform.md), Order of work step 0
+- **Status**: shipped (#98 merged 2026-12-05 after the owner's /approve-risk); the owner-run exports and the proxy-choice PR follow
+- **Parent**: [experiment platform plan](../active/2026-12-04-experiment-platform.md), Order of work step 0
 - **Branch / PR**: ccr-682bed51-r0dw2c / #98
 - **Risk class**: high (`scripts/**`, `research/universe.toml`, `tests/scripts/**`)
 - **Started**: 2026-12-05
@@ -88,3 +88,4 @@ minute bars (Dukascopy). Nothing here reads, changes or runs a spec, the engine 
   errors and dropped connections, the Alpaca key at hidden prompts, free-plan fail-fast, the
   non-GBP-line check, runbook timing and leftover-folder notes. Recorded above: the spec
   wording on FX and calendars, the pinned trial 1/2 export, step 2's manifest handling.
+- 2026-12-05: #98 merged after the owner's `/approve-risk`. Next: the owner runs `--list`; the proxy-choice PR; the three exports (runbook `docs/runbooks/data-exports.md`).

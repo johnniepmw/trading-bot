@@ -1,6 +1,6 @@
 # Experiment platform: strategies as plug-ins, experiments as config files
 
-- **Status**: approved by the owner 2026-12-04 ("re-architect first, then run the specs"); step 0 in progress
+- **Status**: approved by the owner 2026-12-04 ("re-architect first, then run the specs"); step 0 shipped (#98), step 1 in review
 - **Branch / PR**: one PR per step in "Order of work"
 - **Risk class**: standard for `strategy/`, `portfolio/`, `backtest/`, `research/` and docs;
   **high** for `research/universe.toml`, `scripts/`, `config/`, the ledger, `app/`, `brokers/`
@@ -197,6 +197,10 @@ Shadow runs of Specs A and B start when step 3 lands, whatever the backtests sho
 - IG's minimum spread bets (£1 a point on the US 500, £0.50 on the FTSE 100 and EUR/USD) need
   roughly £5,000–7,000 at no more than 1x, so Specs C and D can go no further than paper
   trading until the owner allocates ring-fenced capital (ADR-0023).
+- 2026-12-05, step 1: the shared sizing helpers live in `strategy/sizing.py` rather than
+  `portfolio/`, because contract 2b keeps the two independent; `portfolio` keeps copies for
+  the live cycle until step 3. `Strategy.targets` takes only the view (its `as_of` is the
+  decision day).
 - Each new strategy goes in through the plug-in contract. The `optimize` skill rules in
   AGENTS.md still apply.
 
@@ -223,6 +227,10 @@ ceilings beyond what an accepted ADR-0023 adds; ML; running two strategies live 
 ## Progress log
 - 2026-12-04: plan, specs A–D and ADRs 0021–0023 written in the planning chat and committed
   for review in PR #96; work not started.
-- 2026-12-05: #96 merged. Step 0 built ([sub-plan](2026-12-05-step0-data-exports.md)): EODHD
+- 2026-12-05: #96 merged. Step 0 built ([sub-plan](../completed/2026-12-05-step0-data-exports.md)): EODHD
   catalogue and export changes, SPY (Alpaca) and EUR/USD (Dukascopy) scripts, runbook
   `docs/runbooks/data-exports.md`.
+- 2026-12-05: #98 merged after the owner's `/approve-risk`; the owner-run exports are next.
+  Step 1 built ([sub-plan](2026-12-05-step1-strategy-contract.md)): strategy contract,
+  registry, trend plug-in, strategy-driven engine with a cost model and cash interest; the old
+  engine's full results reproduced on ten synthetic cases.
