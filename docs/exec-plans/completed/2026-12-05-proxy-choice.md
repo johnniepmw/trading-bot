@@ -1,0 +1,65 @@
+# Experiment platform step 0b: proxy choice from the owner's `--list`
+
+- **Status**: shipped with its PR (high risk: the owner's `/approve-risk`)
+- **Parent**: [step 0](2026-12-05-step0-data-exports.md), Plan step 5;
+  [experiment platform](../active/2026-12-04-experiment-platform.md)
+- **Branch**: ccr-682bed51-r0dw2c
+- **Risk class**: high (`research/universe.toml`, `scripts/**`, `tests/scripts/**`)
+- **Started**: 2026-12-05
+
+## Goal
+Move the chosen candidates to `proxies`, using the owner's 2026-12-05 `--list` run (first dates only,
+no prices examined), so that the owner's EODHD export runs once and cleanly before the paid plan
+lapses.
+
+## Acceptance criteria
+| # | Criterion | Evidence |
+|---|---|---|
+| AC1 | Every Spec A bucket's proxies are exactly those its table names, oldest first (the table is literal: EWJ alone for Japan, EEM alone for emerging markets) | `test_the_chosen_proxies_follow_spec_as_table` |
+| AC2 | The commodity bucket uses its GBX line (CMOP.L), with DBC under it | `test_the_commodity_bucket_trades_its_gbp_line` |
+| AC3 | A bad Yahoo open no longer stops a series taken from EODHD or the Bank of England's GBP/USD (Yahoo only cross-checks closes there); EODHD opens and Yahoo-only series are still refused; `--list` still shows the fault | `test_a_bad_yahoo_open_doesnt_stop_an_export_that_uses_eodhd`, `test_a_bad_yahoo_open_on_gbp_usd_doesnt_stop_the_export`, `test_a_bad_eodhd_open_still_refuses_the_export`, `test_a_bad_yahoo_open_still_refuses_a_series_taken_from_yahoo`, `test_list_still_shows_a_bad_yahoo_open` |
+| AC4 | Trials 1 and 2 can't change: the runner sees the same seven traded funds, and both trials are pinned to the 2026-11 export (trial 1 was pinned only by accident, through EMIM's 2014-06-09 start, which EEM now extends) | `test_the_old_runner_still_sees_exactly_the_seven_traded_funds`, `test_trial_1_is_pinned_to_the_2026_11_export_like_trial_2`, `test_trial_1_refuses_another_export` |
+
+## Choices (from `--list` first dates; Yahoo's dates, EODHD's may be earlier)
+| Bucket | Own line from | Proxies, oldest first |
+|---|---|---|
+| VUSA | 2012-05-22 | SPY (USD, 1993), IUSA.L (2009) |
+| EQQQ | 2009-01-02 | QQQ (USD, 1999) |
+| VERX | 2014-09-30 | IEUX.L (2009), the only older Europe ex-UK candidate |
+| VUKE | 2012-05-22 | ISF.L (2009) |
+| VMID | own line fails Yahoo's open check (2016-06-24) | MIDD.L (2009) |
+| VJPN | 2013-05-21 | EWJ (USD, 1996) |
+| VAPX | 2013-05-21 | EPP (USD, 2001) |
+| EMIM | 2014-06-09 | EEM (USD, 2003) |
+| IWDP | 2009-01-02 | none (below) |
+| SGLN | 2011-04-08 | GLD (USD, 2004), PHAU.L (USD line in London, 2008) |
+| CMOP | 2017-01-09 | DBC (USD, 2006) |
+| IGLT, INXG, SLXX | 2008 | own history (the spec's table) |
+| VAGP, VWRP | | unchanged |
+
+## Decisions
+- The spec's table is followed literally. Its general rule ("UK-listed proxies come first") would
+  also put IJPN.L and IEEM.L between Japan's and emerging markets' funds and the US proxies the
+  table names; the table and rule conflict there, the specs are frozen, and the table is the
+  more specific text, so the US funds stand alone (review, 2026-12-05). IJPN.L and IEEM.L stay
+  as candidates.
+- IWDP has no proxy, on first dates alone: RWO starts in 2008, months before IWDP's 2009 Yahoo
+  start, and possibly after IWDP's EODHD start (it listed in 2006), which would make the splice
+  impossible and stop the export. The bucket joins on its own history, as the spec allows.
+- The commodity bucket's ticker becomes CMOP, the GBX line of the same fund (CMOD.L is its USD
+  line, which the export refuses as a primary). Whether CMOP is tradable on Trading 212 is still
+  the open question; the default (drop a bucket with no tradable GBP line, and record it) stands.
+- Yahoo's opens are not checked when Yahoo only cross-checks EODHD's closes (VMID.L's
+  2016-06-24 open is 27% from its close, a misprint on the day of the EU referendum result). The
+  check still applies to every series the export uses, so nothing used is checked less.
+- Yahoo's implied yields for pence-quoted distributing funds (ISF, IEEM, IUSA, IEUX, MIDD, IJPN,
+  IWDP, EQQQ) are about a hundredth of their real yields, which is Yahoo's known dividend-unit fault. The
+  export checks yields on EODHD's series, so the `distributing` flags stay; if EODHD shares the
+  fault, the export reports it as a problem.
+- ADR-0018's call budget: 30 series come from EODHD (17 funds, 13 proxies).
+- Trial 1 is now pinned like trial 2 (manifest, series start, funds, return days): both results
+  files name the 2026-11 export, and EEM's history would otherwise move trial 1's series start.
+- Likely on the owner's run: Yahoo's London history starts in 2009, so an EODHD history that
+  starts earlier (ISF, IUSA, IEUX, MIDD, PHAU, IWDP, EQQQ) is reported as "has no Yahoo data to
+  check it", and the export writes nothing. Whether to rerun with `--accept-problems` then is
+  the owner's call (asked in the PR); the manifest would record each problem.

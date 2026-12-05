@@ -25,7 +25,7 @@ The export:
   a level gap or EODHD history starting well after Yahoo's (a free-plan key returns only a
   year) refuses the export (--accept-problems overrides; the manifest records it). The
   series with no EODHD symbol is Yahoo's alone, and the manifest says so. It needs the paid
-  plan; one EODHD call per series (18 with no research proxies chosen, about 35 with them).
+  plan; one EODHD call per series (30 with the proxies chosen 2026-12-05: 17 funds, 13 proxies).
   After the paid month, don't run it. A free-plan key is recognised on the first series (its
   history starts a year ago, well after Yahoo's) and the export stops there, before spending
   more of the 20 daily calls prod shares; run it after a completed 07:15 prod run and never on
@@ -240,7 +240,9 @@ def _finite_positive(*values: object) -> bool:
         return False
 
 
-def fetch_yahoo(symbol: str, opener: Opener, today: date) -> Series:
+def fetch_yahoo(symbol: str, opener: Opener, today: date, *, check_opens: bool = True) -> Series:
+    """Yahoo's adjusted daily bars. `check_opens=False` when Yahoo only cross-checks EODHD's
+    closes: its opens are never used then, so a bad Yahoo open is no fault of the export."""
     url = YAHOO.format(symbol=urllib.parse.quote(symbol), end=int(datetime.now(UTC).timestamp()))
     try:
         result = json.loads(opener(url))["chart"]["result"][0]
@@ -261,16 +263,23 @@ def fetch_yahoo(symbol: str, opener: Opener, today: date) -> Series:
             continue
         factor = adj / close
         by_day[day] = (Bar(day, open_ * factor, adj), factor)  # a repeated day: the last row wins
-    return _series(symbol, currency, by_day, skipped)
+    return _series(symbol, currency, by_day, skipped, check_opens=check_opens)
 
 
-def _series(symbol: str, currency: str, by_day: dict[date, tuple[Bar, float]], skipped: int) -> Series:
+def _series(
+    symbol: str,
+    currency: str,
+    by_day: dict[date, tuple[Bar, float]],
+    skipped: int,
+    *,
+    check_opens: bool = True,
+) -> Series:
     """Bars and implied dividend yields from each day's adjusted bar and adjustment factor."""
     if not by_day:
         raise ExportError(f"{symbol}: no usable bars")
     days = sorted(by_day)
     bars = [by_day[d][0] for d in days]
-    _check_bars(symbol, bars)
+    _check_bars(symbol, bars, check_opens=check_opens)
     years = (days[-1] - days[0]).days / 365.25
     change = by_day[days[-1]][1] / by_day[days[0]][1]
     try:
@@ -282,9 +291,9 @@ def _series(symbol: str, currency: str, by_day: dict[date, tuple[Bar, float]], s
     return Series(symbol, currency, bars, skipped, yield_, yearly)
 
 
-def _check_bars(symbol: str, bars: list[Bar]) -> None:
+def _check_bars(symbol: str, bars: list[Bar], *, check_opens: bool = True) -> None:
     for bar in bars:
-        if abs(bar.open / bar.close - 1) > MAX_OPEN_CLOSE_GAP:
+        if check_opens and abs(bar.open / bar.close - 1) > MAX_OPEN_CLOSE_GAP:
             raise ExportError(f"{symbol} {bar.day}: open {bar.open:.4f} far from close {bar.close:.4f}")
     for before, after in itertools.pairwise(bars):
         ratio = after.close / before.close
@@ -538,7 +547,7 @@ def _export_series(
     problems: list[str] = []
     check: dict[str, Any] = {"cross_check": "none (the official source)"}
     if rate.yahoo is not None:
-        yahoo = fetch_yahoo(rate.yahoo, opener, today)
+        yahoo = fetch_yahoo(rate.yahoo, opener, today, check_opens=False)  # closes only
         second = {b.day: b.close for b in yahoo.bars}
         bars = [Bar(d, v, v) for d, v in values.items()]
         check = compare(bars, second) | {
@@ -617,7 +626,7 @@ def _export_fund(  # noqa: PLR0913, PLR0917 - the export's inputs
     checks = {}
     series = []
     for source in [*fund.proxies, fund.primary]:
-        yahoo = fetch_yahoo(source.yahoo, opener, today)
+        yahoo = fetch_yahoo(source.yahoo, opener, today, check_opens=source.eodhd is None)
         s, check = yahoo, {"used": f"Yahoo {source.yahoo}", "cross_check": "none (Yahoo alone)"}
         if source.eodhd is not None:
             s = fetch_eodhd(source.eodhd, eodhd_key, opener, today, yahoo.currency)

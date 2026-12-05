@@ -669,7 +669,7 @@ SPEC_A_BUCKETS = [
     "SLXX",
     "VAGP",
     "SGLN",
-    "CMOD",
+    "CMOP",
 ]
 
 
@@ -705,13 +705,14 @@ def test_the_old_runner_still_sees_exactly_the_seven_traded_funds() -> None:
     ]
 
 
-def test_no_candidate_is_a_chosen_proxy_yet() -> None:
-    chosen = {p.yahoo for f in ex.load_universe()[0] for p in f.proxies}
-    assert chosen == {"VWRL.L", "0P0000KM24.L"}  # the owner picks the rest from --list first dates
+def test_a_chosen_proxy_is_no_longer_a_candidate() -> None:
+    funds = ex.load_universe()[0]
+    assert all({p.yahoo for p in f.proxies}.isdisjoint(c.yahoo for c in f.candidates) for f in funds)
 
 
 def test_us_symbols_are_bare_on_yahoo_and_dot_us_on_eodhd() -> None:
-    us = [c for f in ex.load_universe()[0] for c in f.candidates if c.eodhd and c.eodhd.endswith(".US")]
+    sources = [s for f in ex.load_universe()[0] for s in (*f.proxies, *f.candidates)]
+    us = [c for c in sources if c.eodhd and c.eodhd.endswith(".US")]
     assert us and all(c.eodhd == f"{c.yahoo}.US" for c in us)
 
 
@@ -993,3 +994,98 @@ def test_a_trade_line_priced_in_dollars_is_a_problem(tmp_path: Path) -> None:
     p = {"AAA.L": yahoo(DAYS, CLOSES, currency="USD"), "AAA.LSE": eodhd(DAYS, CLOSES)}
     with pytest.raises(ex.ExportError, match="priced in USD, not pounds or pence"):
         ex.export([FUND], date(2023, 1, 1), tmp_path / "e", opener(p), TODAY, eodhd_key=KEY)
+
+
+# --- the owner's --list run, 2026-12-05: proxy choice and Yahoo-only faults ------------------
+def bad_open_yahoo() -> bytes:
+    """Yahoo with one open 30% from its close (VMID.L on 2016-06-24 in the owner's --list)."""
+    opens = [*CLOSES[:2], CLOSES[2] * 0.7, *CLOSES[3:]]
+    return yahoo(DAYS, CLOSES, opens=opens)
+
+
+def test_a_bad_yahoo_open_doesnt_stop_an_export_that_uses_eodhd(tmp_path: Path) -> None:
+    # Yahoo only cross-checks closes there: its opens are never used
+    pages_ = {"AAA.L": bad_open_yahoo(), "AAA.LSE": eodhd(DAYS, CLOSES)}
+    manifest = ex.export([FUND], date(2023, 1, 1), tmp_path / "out", opener(pages_), TODAY, eodhd_key=KEY)
+    assert manifest["problems"] == []
+    assert (tmp_path / "out" / "dev" / "AAA.csv").exists()
+
+
+def test_a_bad_yahoo_open_still_refuses_a_series_taken_from_yahoo(tmp_path: Path) -> None:
+    fund = ex.Fund("AAA", "trade", ex.Source("AAA.L", None, distributing=False), [])
+    with pytest.raises(ex.ExportError, match="far from close"):
+        ex.export(
+            [fund],
+            date(2023, 1, 1),
+            tmp_path / "out",
+            opener({"AAA.L": bad_open_yahoo()}),
+            TODAY,
+            eodhd_key=KEY,
+        )
+    assert not (tmp_path / "out").exists()
+
+
+def test_a_bad_eodhd_open_still_refuses_the_export(tmp_path: Path) -> None:
+    rows = json.loads(eodhd(DAYS, CLOSES))
+    rows[2]["open"] = CLOSES[2] * 0.7
+    pages_ = {"AAA.L": yahoo(DAYS, CLOSES), "AAA.LSE": json.dumps(rows).encode()}
+    with pytest.raises(ex.ExportError, match="far from close"):
+        ex.export([FUND], date(2023, 1, 1), tmp_path / "out", opener(pages_), TODAY, eodhd_key=KEY)
+
+
+def test_list_still_shows_a_bad_yahoo_open() -> None:
+    lines = ex.list_symbols([FUND], opener({"AAA.L": bad_open_yahoo()}), TODAY)
+    assert "FAILED" in lines[0] and "far from close" in lines[0]
+
+
+SPEC_A_PROXIES = {  # docs/strategies/etf-rotation.md's table, literally, oldest first
+    "VUSA": ["SPY", "IUSA.L"],
+    "EQQQ": ["QQQ"],
+    "VERX": ["IEUX.L"],
+    "VUKE": ["ISF.L"],
+    "VMID": ["MIDD.L"],
+    "VJPN": ["EWJ"],
+    "VAPX": ["EPP"],
+    "EMIM": ["EEM"],
+    "IWDP": [],
+    "IGLT": [],
+    "INXG": [],
+    "SLXX": [],
+    "VAGP": ["0P0000KM24.L"],
+    "SGLN": ["GLD", "PHAU.L"],
+    "CMOP": ["DBC"],
+}
+
+
+def test_the_chosen_proxies_follow_spec_as_table() -> None:
+    funds = {f.ticker: f for f in ex.load_universe()[0]}
+    assert {t: [p.yahoo for p in funds[t].proxies] for t in SPEC_A_PROXIES} == SPEC_A_PROXIES
+
+
+def test_every_proxy_except_vagps_oeic_comes_from_eodhd_with_a_yahoo_cross_check() -> None:
+    proxies = [p for f in ex.load_universe()[0] for p in f.proxies if p.yahoo != "0P0000KM24.L"]
+    assert proxies and all(p.eodhd for p in proxies)
+
+
+def test_the_commodity_bucket_trades_its_gbp_line() -> None:
+    cmop = next(f for f in ex.load_universe()[0] if f.ticker == "CMOP")
+    assert (cmop.primary.yahoo, cmop.primary.eodhd, cmop.role) == ("CMOP.L", "CMOP.LSE", "research")
+    assert [c.yahoo for c in cmop.candidates] == []
+
+
+def test_a_bad_yahoo_open_on_gbp_usd_doesnt_stop_the_export(tmp_path: Path) -> None:
+    # the Bank of England's rate is used; Yahoo's GBPUSD=X only cross-checks its closes
+    fx_days = [date(2022, 12, 29), date(2022, 12, 30), date(2023, 1, 3), date(2023, 1, 4)]
+    fx = [1.2, 1.21, 1.2, 1.19]
+    bad = yahoo(fx_days, fx, opens=[1.2, 1.21 * 0.7, 1.2, 1.19], currency="USD")
+    manifest = ex.export(
+        [FUND],
+        date(2023, 1, 1),
+        tmp_path / "out",
+        boe_opener(series_pages() | {"GBPUSD=X": bad}),
+        TODAY,
+        eodhd_key=KEY,
+        series=(GBPUSD, BANKRATE),
+    )
+    assert manifest["problems"] == []
+    assert (tmp_path / "out" / "holdout" / "series" / "GBPUSD.csv").exists()

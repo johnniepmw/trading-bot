@@ -102,7 +102,19 @@ class TrialSet:
         return "" if self.signal_months is None else "-q"
 
 
-TRIAL_1 = TrialSet(1, "", None, None)
+SEVEN = frozenset({"VWRP", "VUKE", "EMIM", "IGLT", "VAGP", "INXG", "SGLN"})
+# Both trials ran on the owner's 2026-11 export (docs/strategies/results/2026-11-29-*.md); a later
+# export gives some funds older proxies, so replays and reruns are pinned to that one.
+TRIAL_1 = TrialSet(
+    1,
+    "",
+    None,
+    None,
+    manifest_sha256="0ccb09ff4b59279a0e52d4886007cdc4076ce5cadb4ed6e5b47dda7a4b0e6e2f",
+    series_start=date(2014, 6, 9),
+    return_days=1878,
+    funds=SEVEN,
+)
 TRIAL_2 = TrialSet(
     2,
     "t2-",
@@ -111,7 +123,7 @@ TRIAL_2 = TrialSet(
     manifest_sha256="0ccb09ff4b59279a0e52d4886007cdc4076ce5cadb4ed6e5b47dda7a4b0e6e2f",
     series_start=date(2014, 6, 9),
     return_days=1878,
-    funds=frozenset({"VWRP", "VUKE", "EMIM", "IGLT", "VAGP", "INXG", "SGLN"}),
+    funds=SEVEN,
     reference="trial 1 (monthly): turnover 224% of equity a year; costs £55.60 in all",
 )
 TRIAL_SETS = {1: TRIAL_1, 2: TRIAL_2}

@@ -2,7 +2,8 @@
 # Read by scripts/export_history.py. Market data only; no account data. A high-risk path:
 # it defines what can be traded and where the hold-out starts.
 #
-# Symbols are UNVERIFIED until the owner's `--list` run and Phase 0 API check: Yahoo uses
+# Symbols were checked by the owner's `--list` run (2026-12-05); tradability on Trading 212
+# needs the Phase 0 API check. Yahoo uses
 # ".L" for the London Stock Exchange, EODHD ".LSE". A series with an EODHD symbol takes its
 # prices from EODHD (the paid plan's full history), checked against Yahoo's; one without
 # (the Vanguard fund under VAGP, which EODHD doesn't list on the LSE) is Yahoo's alone. `distributing` says whether the series
@@ -34,10 +35,8 @@ role = "trade"
 yahoo = "VUKE.L"
 eodhd = "VUKE.LSE"
 distributing = true
-proxies = []
-candidates = [
-  { yahoo = "ISF.L", eodhd = "ISF.LSE", distributing = true },
-]
+# chosen by the owner from --list first dates only, 2026-12-05 (Spec A table; UK-listed first)
+proxies = [{ yahoo = "ISF.L", eodhd = "ISF.LSE", distributing = true }]   # from 2009 on Yahoo
 
 [[fund]]
 ticker = "EMIM"   # emerging markets, MSCI EM IMI
@@ -45,11 +44,9 @@ role = "trade"
 yahoo = "EMIM.L"
 eodhd = "EMIM.LSE"
 distributing = false
-proxies = []
-candidates = [
-  { yahoo = "IEEM.L", eodhd = "IEEM.LSE", distributing = true },
-  { yahoo = "EEM", eodhd = "EEM.US", distributing = true },
-]
+# chosen from --list first dates only, 2026-12-05: Spec A's table names this US fund alone
+proxies = [{ yahoo = "EEM", eodhd = "EEM.US", distributing = true }]   # USD, from 2003
+candidates = [{ yahoo = "IEEM.L", eodhd = "IEEM.LSE", distributing = true }]   # not in the table
 
 [[fund]]
 ticker = "IGLT"   # UK gilts
@@ -83,10 +80,10 @@ role = "trade"
 yahoo = "SGLN.L"
 eodhd = "SGLN.LSE"
 distributing = false
-proxies = []
-candidates = [
-  { yahoo = "PHAU.L", eodhd = "PHAU.LSE", distributing = false },
-  { yahoo = "GLD", eodhd = "GLD.US", distributing = false },
+# chosen by the owner from --list first dates only, 2026-12-05 (Spec A table; UK-listed first)
+proxies = [
+  { yahoo = "GLD", eodhd = "GLD.US", distributing = false },          # USD, from 2004
+  { yahoo = "PHAU.L", eodhd = "PHAU.LSE", distributing = false },     # USD line in London, from 2008
 ]
 
 [[fund]]
@@ -97,7 +94,7 @@ eodhd = "SSAC.LSE"
 distributing = false
 proxies = []
 
-# --- Spec A and B buckets (research only; symbols and flags unverified until --list) ---
+# --- Spec A and B buckets (research only; proxies chosen from --list first dates, 2026-12-05) ---
 
 [[fund]]
 ticker = "VUSA"   # US large cap, S&P 500
@@ -105,10 +102,10 @@ role = "research"
 yahoo = "VUSA.L"
 eodhd = "VUSA.LSE"
 distributing = true
-proxies = []
-candidates = [
-  { yahoo = "IUSA.L", eodhd = "IUSA.LSE", distributing = true },
-  { yahoo = "SPY", eodhd = "SPY.US", distributing = true },
+# chosen by the owner from --list first dates only, 2026-12-05 (Spec A table; UK-listed first)
+proxies = [
+  { yahoo = "SPY", eodhd = "SPY.US", distributing = true },        # USD, from 1993
+  { yahoo = "IUSA.L", eodhd = "IUSA.LSE", distributing = true },   # from 2009 on Yahoo
 ]
 
 [[fund]]
@@ -117,10 +114,8 @@ role = "research"
 yahoo = "EQQQ.L"
 eodhd = "EQQQ.LSE"
 distributing = true
-proxies = []
-candidates = [
-  { yahoo = "QQQ", eodhd = "QQQ.US", distributing = "irregular" },
-]
+# chosen by the owner from --list first dates only, 2026-12-05 (Spec A table; UK-listed first)
+proxies = [{ yahoo = "QQQ", eodhd = "QQQ.US", distributing = "irregular" }]   # USD, from 1999
 
 [[fund]]
 ticker = "VERX"   # Europe ex-UK, FTSE Developed Europe ex UK
@@ -128,10 +123,8 @@ role = "research"
 yahoo = "VERX.L"
 eodhd = "VERX.LSE"
 distributing = true
-proxies = []
-candidates = [
-  { yahoo = "IEUX.L", eodhd = "IEUX.LSE", distributing = true },
-]
+# chosen by the owner from --list first dates only, 2026-12-05 (Spec A table; UK-listed first)
+proxies = [{ yahoo = "IEUX.L", eodhd = "IEUX.LSE", distributing = true }]   # from 2009 on Yahoo
 
 [[fund]]
 ticker = "VMID"   # UK mid cap, FTSE 250
@@ -139,10 +132,8 @@ role = "research"
 yahoo = "VMID.L"
 eodhd = "VMID.LSE"
 distributing = true
-proxies = []
-candidates = [
-  { yahoo = "MIDD.L", eodhd = "MIDD.LSE", distributing = true },
-]
+# chosen by the owner from --list first dates only, 2026-12-05 (Spec A table; UK-listed first)
+proxies = [{ yahoo = "MIDD.L", eodhd = "MIDD.LSE", distributing = true }]   # from 2009 on Yahoo
 
 [[fund]]
 ticker = "VJPN"   # Japan, FTSE Japan
@@ -150,11 +141,9 @@ role = "research"
 yahoo = "VJPN.L"
 eodhd = "VJPN.LSE"
 distributing = true
-proxies = []
-candidates = [
-  { yahoo = "IJPN.L", eodhd = "IJPN.LSE", distributing = true },
-  { yahoo = "EWJ", eodhd = "EWJ.US", distributing = true },
-]
+# chosen from --list first dates only, 2026-12-05: Spec A's table names this US fund alone
+proxies = [{ yahoo = "EWJ", eodhd = "EWJ.US", distributing = true }]   # USD, from 1996
+candidates = [{ yahoo = "IJPN.L", eodhd = "IJPN.LSE", distributing = true }]   # not in the table
 
 [[fund]]
 ticker = "VAPX"   # Asia Pacific ex-Japan, FTSE Developed Asia Pacific ex Japan
@@ -162,10 +151,8 @@ role = "research"
 yahoo = "VAPX.L"
 eodhd = "VAPX.LSE"
 distributing = true
-proxies = []
-candidates = [
-  { yahoo = "EPP", eodhd = "EPP.US", distributing = true },
-]
+# chosen by the owner from --list first dates only, 2026-12-05 (Spec A table; UK-listed first)
+proxies = [{ yahoo = "EPP", eodhd = "EPP.US", distributing = true }]   # USD, from 2001
 
 [[fund]]
 ticker = "IWDP"   # global property, FTSE EPRA Nareit Developed Dividend+
@@ -173,6 +160,10 @@ role = "research"
 yahoo = "IWDP.L"
 eodhd = "IWDP.LSE"
 distributing = true
+# No proxy (owner's --list, 2026-12-05, first dates only): RWO, the only global property
+# candidate, starts in 2008, barely before IWDP's 2009 Yahoo start; EODHD's IWDP history (the
+# fund listed in 2006) may start before RWO, and then no splice is possible. IWDP joins on its
+# own history, as the spec allows.
 proxies = []
 candidates = [
   { yahoo = "RWO", eodhd = "RWO.US", distributing = true },
@@ -187,14 +178,10 @@ distributing = true
 proxies = []
 
 [[fund]]
-ticker = "CMOD"   # broad commodities, Bloomberg Commodity (GBP line to confirm)
+ticker = "CMOP"   # broad commodities, Bloomberg Commodity: the GBX line (CMOD.L is the USD line)
 role = "research"
-yahoo = "CMOD.L"
-eodhd = "CMOD.LSE"
+yahoo = "CMOP.L"
+eodhd = "CMOP.LSE"
 distributing = false
-proxies = []
-candidates = [
-  { yahoo = "CMOP.L", eodhd = "CMOP.LSE", distributing = false },
-  { yahoo = "ICOM.L", eodhd = "ICOM.LSE", distributing = false },
-  { yahoo = "DBC", eodhd = "DBC.US", distributing = "irregular" },
-]
+# chosen by the owner from --list first dates only, 2026-12-05 (Spec A table; UK-listed first)
+proxies = [{ yahoo = "DBC", eodhd = "DBC.US", distributing = "irregular" }]   # USD, from 2006
