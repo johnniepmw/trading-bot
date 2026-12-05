@@ -2,8 +2,9 @@
 """Export SPY 1-minute and daily bars from Alpaca for Spec C (docs/strategies/spy-intraday-momentum.md).
 
 Owner-run, in Google Cloud Shell. Public market data only: no account data. The Alpaca key pair
-comes from the environment (APCA_API_KEY_ID, APCA_API_SECRET_KEY), is sent only in request
-headers to data.alpaca.markets, and is never printed or written. Standard library only (3.11+).
+is asked for hidden (never echoed or in shell history), or read from APCA_API_KEY_ID and
+APCA_API_SECRET_KEY if both are set; it is sent only in request headers to
+data.alpaca.markets, and never printed or written. Standard library only (3.11+).
 
     python3 scripts/export_spy_minutes.py --check    # one small request: is the key accepted?
     python3 scripts/export_spy_minutes.py            # export to ~/spy-export (must be new or empty)
@@ -12,18 +13,23 @@ headers to data.alpaca.markets, and is never printed or written. Standard librar
 The export:
 - asks Alpaca's market-data API (consolidated SIP feed; the free plan serves it once it is
   15 minutes old) for SPY's 1-minute bars from 2016-01-04 and its daily bars from 2015-12-01
-  (so the first session has a previous close), up to yesterday, all adjusted for splits and
+  (so the first session has a previous close, if Alpaca's history reaches back that far; the
+  manifest's dev/daily.csv `first` shows it), up to yesterday, all adjusted for splits and
   dividends (`adjustment=all`) in the same run, plus raw daily bars to show the adjustment;
 - keeps every minute bar Alpaca returns, extended hours included, with UTC timestamps; the
   research harness converts to New York time and picks the regular session;
 - refuses unusable data: non-finite or non-positive prices, a low above the open or close or
   a high below them, repeated or unsorted timestamps, a daily session with no minute bars, or
   a session whose last regular minute (15:59) closes more than 1% from the daily close; it
-  records sessions with fewer regular-hours minutes than usual (early closes, gaps) without
-  refusing them;
+  records sessions with fewer 09:30-15:59 minutes than usual without refusing them (gaps; not
+  a list of early closes, whose post-market minutes fill the clock: the harness skips early
+  closes by the XNYS calendar);
+- retries rate limits, server errors and dropped connections, waiting longer each time;
 - splits by New York date into dev/ (before 2023-01-01) and holdout/ (from 2023-01-01), minute
   bars one gzipped CSV per year, with a manifest of SHA-256 hashes, built in a temporary folder
-  that only becomes the output folder when everything succeeded.
+  that only becomes the output folder when everything succeeded. If the process is killed
+  mid-run, a hidden `.spy-export-*` folder may remain beside the output: delete it, it may hold
+  hold-out data.
 Only Spec C's one hold-out look is given the holdout folder.
 """
 
@@ -32,8 +38,10 @@ from __future__ import annotations
 import argparse
 import csv
 import functools
+import getpass
 import gzip
 import hashlib
+import http.client
 import io
 import itertools
 import json
@@ -77,8 +85,8 @@ class ExportError(Exception):
     pass
 
 
-class RateLimitedError(ExportError):
-    pass
+class TransientError(ExportError):
+    """A rate limit, a server error or a dropped connection: worth asking again."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,25 +127,26 @@ def default_opener(url: str, headers: Mapping[str, str]) -> bytes:
         with _URLOPENER.open(request, timeout=60) as response:
             return bytes(response.read())
     except urllib.error.HTTPError as error:
-        if error.code == 429:  # HTTP Too Many Requests
-            raise RateLimitedError("Alpaca rate limit") from None
+        if error.code == 429 or error.code >= 500:  # too many requests, server errors
+            raise TransientError(f"Alpaca answered HTTP {error.code}") from None
         if error.code in {401, 403}:  # HTTP auth failures
             raise ExportError(
-                f"Alpaca refused the key (HTTP {error.code}): check {', '.join(KEY_VARS)}"
+                f"Alpaca refused the key (HTTP {error.code}): check the Key ID and Secret"
             ) from None
         raise ExportError(f"Alpaca request failed: HTTP {error.code}") from None
-    except (urllib.error.URLError, TimeoutError, OSError) as error:
-        # the key travels in headers, which no urllib error text includes
-        raise ExportError(f"fetching from {HOST} failed: {error}") from None
+    except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as error:
+        # the key travels in headers, which no urllib or http.client error text includes
+        raise TransientError(f"fetching from {HOST} failed: {type(error).__name__}") from None
 
 
-def read_key(environ: Mapping[str, str]) -> dict[str, str]:
-    values = {name: environ.get(name, "").strip() for name in KEY_VARS}
+def read_key(environ: Mapping[str, str], prompt: Callable[[str], str] | None = None) -> dict[str, str]:
+    """The key pair from the environment if set, else asked for hidden (never echoed)."""
+    ask = prompt or getpass.getpass
+    labels = {KEY_VARS[0]: "Alpaca Key ID (hidden): ", KEY_VARS[1]: "Alpaca Secret Key (hidden): "}
+    values = {name: (environ.get(name) or ask(labels[name])).strip() for name in KEY_VARS}
     missing = [name for name, value in values.items() if not value or not value.isprintable() or " " in value]
     if missing:
-        raise ExportError(
-            f"set {', '.join(missing)} in the environment (see the runbook); values aren't shown"
-        )
+        raise ExportError(f"{', '.join(missing)} missing or malformed; values aren't shown")
     return {"APCA-API-KEY-ID": values[KEY_VARS[0]], "APCA-API-SECRET-KEY": values[KEY_VARS[1]]}
 
 
@@ -200,7 +209,7 @@ def fetch_bars(  # noqa: PLR0913, PLR0917 - the request's inputs
             rows = page.get("bars") or []
             bars += [parse_bar(r) for r in rows]
             token = page.get("next_page_token")
-        except (AttributeError, KeyError, TypeError, ValueError, RecursionError) as error:
+        except (AttributeError, KeyError, TypeError, ValueError, OverflowError, RecursionError) as error:
             raise ExportError(
                 f"unexpected Alpaca response for {timeframe} bars ({type(error).__name__}: {error})"
             ) from None
@@ -210,12 +219,14 @@ def fetch_bars(  # noqa: PLR0913, PLR0917 - the request's inputs
 
 
 def _with_retries(fetch: Callable[[], bytes], sleep: Callable[[float], None]) -> bytes:
+    last = TransientError("no attempt")
     for attempt in range(RETRIES):
         try:
             return fetch()
-        except RateLimitedError:
+        except TransientError as error:
+            last = error
             sleep(15.0 * (attempt + 1))
-    raise ExportError(f"Alpaca kept rate-limiting after {RETRIES} attempts: try again later")
+    raise ExportError(f"Alpaca still failing after {RETRIES} attempts ({last}): try again later")
 
 
 def check_series(name: str, bars: list[Bar]) -> None:
@@ -275,30 +286,28 @@ def session_checks(tally: Tally, daily: list[Bar]) -> tuple[dict[str, Any], list
 HEADER = ["t_utc", "open", "high", "low", "close", "volume", "trades", "vwap"]
 
 
-def _rows(bars: list[Bar]) -> list[list[str]]:
+def _row(b: Bar) -> list[str]:
     return [
-        [
-            b.t.strftime("%Y-%m-%dT%H:%M:%SZ"),
-            f"{b.open:.6f}",
-            f"{b.high:.6f}",
-            f"{b.low:.6f}",
-            f"{b.close:.6f}",
-            f"{b.volume:.0f}",
-            f"{b.trades:.0f}",
-            f"{b.vwap:.6f}",
-        ]
-        for b in bars
+        b.t.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        f"{b.open:.6f}",
+        f"{b.high:.6f}",
+        f"{b.low:.6f}",
+        f"{b.close:.6f}",
+        f"{b.volume:.0f}",
+        f"{b.trades:.0f}",
+        f"{b.vwap:.6f}",
     ]
 
 
 def _write(path: Path, bars: list[Bar], *, compress: bool) -> str:
     path.parent.mkdir(parents=True, exist_ok=True)
-    text = io.StringIO(newline="")
-    writer = csv.writer(text, lineterminator="\n")
-    writer.writerow(HEADER)
-    writer.writerows(_rows(bars))
-    data = text.getvalue().encode()
-    path.write_bytes(gzip.compress(data, mtime=0) if compress else data)
+    with path.open("wb") as raw:
+        # streamed, a row at a time; mtime=0 so the same data always hashes the same
+        packed = gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) if compress else raw
+        with io.TextIOWrapper(packed, newline="") as text:
+            writer = csv.writer(text, lineterminator="\n")
+            writer.writerow(HEADER)
+            writer.writerows(_row(b) for b in bars)
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 

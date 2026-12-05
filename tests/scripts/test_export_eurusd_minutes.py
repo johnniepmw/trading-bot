@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import http.client
 import importlib.util
 import json
 import lzma
@@ -79,9 +80,10 @@ TODAY = date(2023, 1, 5)
 
 
 def run(tmp_path: Path, duka: FakeDukascopy | None = None, **kwargs: Any) -> dict[str, Any]:
-    return ex.export(
+    manifest: dict[str, Any] = ex.export(
         tmp_path / "eurusd", tmp_path / "cache", duka or FakeDukascopy(), TODAY, sleep=no_sleep, **kwargs
-    )  # type: ignore[no-any-return]
+    )
+    return manifest
 
 
 # --- the feed ---------------------------------------------------------------------------------
@@ -131,6 +133,12 @@ def test_an_empty_file_is_a_day_without_minutes() -> None:
         (lzma.compress(b"\x00" * 23, format=lzma.FORMAT_ALONE), "whole number"),
         (bi5([(60, 1, 1, 1, 1, 0.0)]), "outside"),
         (bi5([(86_400, 110_000, 110_000, 110_000, 110_000, 0.0)]), "into the day"),
+        (bi5([(90, 110_000, 110_000, 110_000, 110_000, 0.0)]), "not on a minute"),
+        (bi5(minutes(1_441)), "more than a day"),
+        (
+            lzma.compress(struct.pack(">IIIIIf", *minutes(1)[0]), format=lzma.FORMAT_ALONE)[:-6],
+            "truncated|readable",
+        ),
         (
             bi5(
                 [(60, 110_000, 110_000, 110_000, 110_000, 0.0), (60, 110_000, 110_000, 110_000, 110_000, 0.0)]
@@ -147,18 +155,53 @@ def test_unusable_files_refuse_the_export(body: bytes, match: str) -> None:
 
 
 # --- the cache -----------------------------------------------------------------------------------
+LATER = date(2020, 2, 1)  # "today" for cache tests: the days below are settled
+
+
+def key(day: date, side: str = "BID") -> str:
+    return str(ex.day_url(day, side)).rsplit("/EURUSD/", 1)[1]
+
+
 def test_a_cached_day_is_not_fetched_again(tmp_path: Path) -> None:
     duka = FakeDukascopy()
-    ex.fetch_day(date(2020, 1, 2), "BID", duka, tmp_path, no_sleep)
-    ex.fetch_day(date(2020, 1, 2), "BID", duka, tmp_path, no_sleep)
-    assert len(duka.urls) == 1 and sorted(p.name for p in tmp_path.iterdir()) == ["2020-01-02-BID.bi5"]
+    first = ex.fetch_day(date(2020, 1, 2), "BID", duka, tmp_path, LATER, no_sleep)
+    again = ex.fetch_day(date(2020, 1, 2), "BID", duka, tmp_path, LATER, no_sleep)
+    assert (
+        len(duka.urls) == 1
+        and first == again
+        and [p.name for p in tmp_path.iterdir()] == ["2020-01-02-BID.bi5"]
+    )
 
 
-def test_a_missing_day_is_cached_empty(tmp_path: Path) -> None:
-    day = date(2020, 1, 2)
-    duka = FakeDukascopy(missing=frozenset({ex.day_url(day, "BID").rsplit("/EURUSD/", 1)[1]}))
-    assert ex.fetch_day(day, "BID", duka, tmp_path, no_sleep) == b""
-    assert (tmp_path / "2020-01-02-BID.bi5").read_bytes() == b""
+def test_a_closed_day_without_a_file_is_cached_empty(tmp_path: Path) -> None:
+    saturday = date(2020, 1, 4)
+    assert (
+        ex.fetch_day(
+            saturday, "BID", FakeDukascopy(missing=frozenset({key(saturday)})), tmp_path, LATER, no_sleep
+        )
+        == []
+    )
+    assert (tmp_path / "2020-01-04-BID.bi5").read_bytes() == b""
+
+
+def test_a_weekday_without_a_file_is_asked_for_again(tmp_path: Path) -> None:
+    thursday = date(2020, 1, 2)
+    ex.fetch_day(
+        thursday, "BID", FakeDukascopy(missing=frozenset({key(thursday)})), tmp_path, LATER, no_sleep
+    )
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_the_newest_two_days_are_never_cached(tmp_path: Path) -> None:
+    ex.fetch_day(date(2020, 1, 30), "BID", FakeDukascopy(), tmp_path, LATER, no_sleep)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_bad_body_is_refused_and_never_cached(tmp_path: Path) -> None:
+    duka = FakeDukascopy({key(date(2020, 1, 2)): b"<html>busy</html>"})
+    with pytest.raises(ex.ExportError, match="not a readable"):
+        ex.fetch_day(date(2020, 1, 2), "BID", duka, tmp_path, LATER, no_sleep)
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_failed_requests_are_retried_then_given_up(tmp_path: Path) -> None:
@@ -168,7 +211,7 @@ def test_failed_requests_are_retried_then_given_up(tmp_path: Path) -> None:
         raise ex.ExportError("HTTP 503")
 
     with pytest.raises(ex.ExportError, match="503"):
-        ex.fetch_day(date(2020, 1, 2), "BID", failing, tmp_path, waits.append)
+        ex.fetch_day(date(2020, 1, 2), "BID", failing, tmp_path, LATER, waits.append)
     assert waits == [10.0, 20.0, 30.0, 40.0] and list(tmp_path.iterdir()) == []
 
 
@@ -182,9 +225,7 @@ def test_a_flaky_request_succeeds_on_retry(tmp_path: Path) -> None:
             raise ex.ExportError("HTTP 503")
         return duka(url)
 
-    assert ex.decode(
-        date(2020, 1, 2), "BID", ex.fetch_day(date(2020, 1, 2), "BID", flaky, tmp_path, no_sleep)
-    )
+    assert len(ex.fetch_day(date(2020, 1, 2), "BID", flaky, tmp_path, LATER, no_sleep)) == 3
 
 
 # --- the export ---------------------------------------------------------------------------------------
@@ -233,13 +274,13 @@ def test_a_minute_with_one_side_is_kept_and_counted(tmp_path: Path) -> None:
 def test_closed_days_and_weekends_do_not_count_as_empty_weekdays(tmp_path: Path) -> None:
     manifest = run(tmp_path)
     # Thu 29, Fri 30 Dec, Mon 2, Tue 3, Wed 4 Jan; Sun 1 Jan is both a weekend and a closed day
-    assert (manifest["checks"]["weekdays"], manifest["checks"]["empty_weekdays"]) == (5, [])
+    assert (manifest["checks"]["weekdays"], manifest["checks"]["weekdays_without_quotes"]) == (5, [])
 
 
 @pytest.mark.usefixtures("short_history")
 def test_too_many_empty_weekdays_refuse_the_export(tmp_path: Path) -> None:
     duka = FakeDukascopy({"2022/11/30/BID_candles_min_1.bi5": b"", "2022/11/30/ASK_candles_min_1.bi5": b""})
-    with pytest.raises(ex.ExportError, match=r"1 of 5 weekdays have no data \(first \['2022-12-30'\]\)"):
+    with pytest.raises(ex.ExportError, match=r"1 of 5 weekdays have no quotes \(first \['2022-12-30'\]\)"):
         run(tmp_path, duka)
     assert not (tmp_path / "eurusd").exists() and sorted(p.name for p in tmp_path.iterdir()) == ["cache"]
 
@@ -255,15 +296,15 @@ def test_crossed_quotes_refuse_the_export(tmp_path: Path) -> None:
 def test_an_override_writes_and_records_the_problems(tmp_path: Path) -> None:
     duka = FakeDukascopy({"2022/11/29/ASK_candles_min_1.bi5": bi5(minutes(3, spread=-5))})
     manifest = run(tmp_path, duka, accept_problems=True)
-    assert manifest["accept_problems"] is True and manifest["checks"]["crossed_minutes"] == 3
+    assert manifest["accept_problems"] is True and manifest["checks"]["crossed_quoted_minutes"] == 3
 
 
 @pytest.mark.usefixtures("short_history")
-def test_a_resumed_run_fetches_nothing_already_cached(tmp_path: Path) -> None:
+def test_a_resumed_run_fetches_only_the_unsettled_days(tmp_path: Path) -> None:
     run(tmp_path)
     duka = FakeDukascopy()
     ex.export(tmp_path / "again", tmp_path / "cache", duka, TODAY, sleep=no_sleep)
-    assert duka.urls == []
+    assert sorted({u.rsplit("/EURUSD/", 1)[1][:10] for u in duka.urls}) == ["2023/00/03", "2023/00/04"]
 
 
 def test_a_folder_with_files_is_refused(tmp_path: Path) -> None:
@@ -277,10 +318,68 @@ def test_a_folder_with_files_is_refused(tmp_path: Path) -> None:
 def test_check_mode_reads_one_day_and_writes_nothing(capsys: pytest.CaptureFixture[str]) -> None:
     duka = FakeDukascopy()
     assert ex.main(["--check"], opener=duka) == 0
-    assert len(duka.urls) == 1 and "3 bid minutes on 2020-01-02" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert (
+        len(duka.urls) == 2
+        and "Thu 2020-01-02: 3 bid minutes, 3 with volume" in out
+        and "Sat 2020-01-04: 0" in out
+    )
 
 
 @pytest.mark.parametrize("flag", ["--out", "--cache"])
 def test_folders_inside_the_repo_are_refused(flag: str, capsys: pytest.CaptureFixture[str]) -> None:
     assert ex.main([flag, str(ROOT / "eurusd-data")], opener=FakeDukascopy()) == 1
     assert "inside the repository" in capsys.readouterr().err
+
+
+def flats(count: int, price: int = 110_000) -> list[Record]:
+    return [(60 * i, price, price, price, price, 0.0) for i in range(count)]
+
+
+@pytest.mark.usefixtures("short_history")
+def test_a_weekday_of_flat_filler_has_no_quotes(tmp_path: Path) -> None:
+    duka = FakeDukascopy(
+        {key(date(2022, 12, 30)): bi5(flats(3)), key(date(2022, 12, 30), "ASK"): bi5(flats(3))}
+    )
+    manifest = run(tmp_path, duka, accept_problems=True)
+    assert manifest["checks"]["weekdays_without_quotes"] == ["2022-12-30"]
+    assert manifest["checks"]["zero_volume_minutes"] == 3
+
+
+@pytest.mark.usefixtures("short_history")
+def test_crossed_flat_minutes_are_not_counted_as_crossed_quotes(tmp_path: Path) -> None:
+    duka = FakeDukascopy({key(date(2022, 12, 29), "ASK"): bi5(flats(3, price=109_990))})
+    manifest = run(tmp_path, duka, accept_problems=True)
+    assert manifest["checks"]["crossed_quoted_minutes"] == 0
+
+
+@pytest.mark.usefixtures("short_history")
+def test_the_same_data_always_hashes_the_same(tmp_path: Path) -> None:
+    first = run(tmp_path)
+    second = ex.export(tmp_path / "again", tmp_path / "cache", FakeDukascopy(), TODAY, sleep=no_sleep)
+    assert first["files"] == second["files"]
+
+
+def test_an_oversized_response_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Big:
+        def __enter__(self) -> Big:
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            pass
+
+        def read(self, limit: int) -> bytes:
+            return b"x" * limit
+
+    monkeypatch.setattr(ex._URLOPENER, "open", lambda *_, **__: Big())
+    with pytest.raises(ex.ExportError, match="over"):
+        ex.default_opener(ex.day_url(date(2020, 1, 2), "BID"))
+
+
+def test_a_dropped_connection_is_an_export_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    def drop(*_: object, **__: object) -> bytes:
+        raise http.client.IncompleteRead(b"")
+
+    monkeypatch.setattr(ex._URLOPENER, "open", drop)
+    with pytest.raises(ex.ExportError, match="IncompleteRead"):
+        ex.default_opener(ex.day_url(date(2020, 1, 2), "BID"))

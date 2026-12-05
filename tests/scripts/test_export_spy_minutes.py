@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import http.client
 import importlib.util
 import json
 import sys
@@ -124,9 +125,19 @@ def test_the_key_pair_comes_from_the_environment_as_alpaca_headers() -> None:
     assert HEADERS == {"APCA-API-KEY-ID": KEY_ID, "APCA-API-SECRET-KEY": SECRET}
 
 
-def test_a_missing_key_names_the_variables_but_shows_no_values() -> None:
-    with pytest.raises(ex.ExportError, match="APCA_API_SECRET_KEY") as raised:
-        ex.read_key({"APCA_API_KEY_ID": KEY_ID})
+def test_without_the_environment_the_key_pair_is_asked_for_hidden() -> None:
+    asked: list[str] = []
+
+    def prompt(label: str) -> str:
+        asked.append(label)
+        return {"Alpaca Key ID (hidden): ": KEY_ID, "Alpaca Secret Key (hidden): ": SECRET}[label]
+
+    assert ex.read_key({}, prompt) == HEADERS and len(asked) == 2
+
+
+def test_a_blank_answer_names_what_is_missing_but_shows_no_values() -> None:
+    with pytest.raises(ex.ExportError, match="APCA_API_SECRET_KEY missing") as raised:
+        ex.read_key({"APCA_API_KEY_ID": KEY_ID}, lambda _label: "  ")
     assert KEY_ID not in str(raised.value)
 
 
@@ -158,7 +169,7 @@ def test_an_auth_failure_names_the_variables_without_the_key(monkeypatch: pytest
         )
 
     monkeypatch.setattr(ex._URLOPENER, "open", refuse)
-    with pytest.raises(ex.ExportError, match="APCA_API_KEY_ID") as raised:
+    with pytest.raises(ex.ExportError, match="refused the key") as raised:
         ex.default_opener("https://data.alpaca.markets/v2/stocks/SPY/bars", HEADERS)
     assert SECRET not in str(raised.value)
 
@@ -213,7 +224,7 @@ def test_rate_limits_are_waited_out() -> None:
     def flaky(url: str, headers: Mapping[str, str]) -> bytes:
         calls.append(1)
         if len(calls) < 3:
-            raise ex.RateLimitedError("429")
+            raise ex.TransientError("429")
         return alpaca(url, headers)
 
     waits: list[float] = []
@@ -223,9 +234,9 @@ def test_rate_limits_are_waited_out() -> None:
 
 def test_endless_rate_limits_give_up() -> None:
     def always(url: str, headers: Mapping[str, str]) -> bytes:
-        raise ex.RateLimitedError("429")
+        raise ex.TransientError("429")
 
-    with pytest.raises(ex.ExportError, match="kept rate-limiting"):
+    with pytest.raises(ex.ExportError, match="still failing after 5 attempts"):
         ex.fetch_bars("1Day", date(2016, 1, 4), date(2016, 1, 5), "all", HEADERS, always, no_sleep)
 
 
@@ -376,7 +387,10 @@ def test_check_mode_makes_one_small_request_and_writes_nothing(capsys: pytest.Ca
     assert len(alpaca.urls) == 1 and "5 SPY daily bars" in capsys.readouterr().out
 
 
-def test_without_the_key_the_command_fails_cleanly(capsys: pytest.CaptureFixture[str]) -> None:
+def test_without_the_key_the_command_fails_cleanly(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(ex.getpass, "getpass", lambda _label: "")
     assert ex.main(["--check"], opener=fake(), environ={}) == 1
     assert "APCA_API_KEY_ID" in capsys.readouterr().err
 
@@ -384,3 +398,43 @@ def test_without_the_key_the_command_fails_cleanly(capsys: pytest.CaptureFixture
 def test_an_output_folder_inside_the_repo_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
     assert ex.main(["--out", str(ROOT / "spy-export")], opener=fake(), environ=ENV) == 1
     assert "inside the repository" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("code", [500, 503])
+def test_server_errors_are_retried(monkeypatch: pytest.MonkeyPatch, code: int) -> None:
+    def fail(*_: object, **__: object) -> bytes:
+        raise urllib.error.HTTPError(
+            "https://data.alpaca.markets/v2/stocks/SPY/bars",
+            code,
+            "Server error",
+            {},  # type: ignore[arg-type]
+            None,
+        )
+
+    monkeypatch.setattr(ex._URLOPENER, "open", fail)
+    with pytest.raises(ex.TransientError):
+        ex.default_opener("https://data.alpaca.markets/v2/stocks/SPY/bars", HEADERS)
+
+
+def test_a_dropped_connection_is_retried_without_the_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    def drop(*_: object, **__: object) -> bytes:
+        raise http.client.IncompleteRead(b"")
+
+    monkeypatch.setattr(ex._URLOPENER, "open", drop)
+    with pytest.raises(ex.TransientError, match="IncompleteRead") as raised:
+        ex.default_opener("https://data.alpaca.markets/v2/stocks/SPY/bars", HEADERS)
+    assert SECRET not in str(raised.value)
+
+
+def test_a_huge_number_is_an_export_error_not_a_crash() -> None:
+    body = b'{"bars": [{"t": "2016-01-04T14:30:00Z", "o": 1e999999, "h": 1, "l": 1, "c": 1}]}'
+    with pytest.raises(ex.ExportError, match="unexpected Alpaca response"):
+        ex.fetch_bars("1Min", date(2016, 1, 4), date(2016, 1, 5), "all", HEADERS, lambda u, h: body, no_sleep)
+
+
+def test_the_same_data_always_hashes_the_same(tmp_path: Path) -> None:
+    first = run(tmp_path)
+    second = ex.export(tmp_path / "again", HEADERS, fake(), TODAY, sleep=no_sleep)
+    assert {k: v["sha256"] for k, v in first["files"].items()} == {
+        k: v["sha256"] for k, v in second["files"].items()
+    }

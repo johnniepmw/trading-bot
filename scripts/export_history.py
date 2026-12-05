@@ -25,8 +25,11 @@ The export:
   a level gap or EODHD history starting well after Yahoo's (a free-plan key returns only a
   year) refuses the export (--accept-problems overrides; the manifest records it). The
   series with no EODHD symbol is Yahoo's alone, and the manifest says so. It needs the paid
-  plan; one EODHD call per series (9). After the paid month, don't run it: a free-plan key
-  spends 9 of the 20 daily calls prod shares before the export refuses its short history;
+  plan; one EODHD call per series (18 with no research proxies chosen, about 35 with them).
+  After the paid month, don't run it. A free-plan key is recognised on the first series (its
+  history starts a year ago, well after Yahoo's) and the export stops there, before spending
+  more of the 20 daily calls prod shares; run it after a completed 07:15 prod run and never on
+  a month end's action day (ADR-0018);
 - writes the development and hold-out periods to separate folders with a manifest (sources,
   splices, checks, SHA-256 hashes), building it in a temporary folder that only becomes the
   output folder when everything succeeded. Nothing outside it is touched. (If the process
@@ -357,9 +360,9 @@ def fetch_eodhd(symbol: str, key: str, opener: Opener, today: date, currency: st
     return series
 
 
-def _usd_per_gbp(fx: dict[date, float], day: date, symbol: str) -> float:
-    """The latest GBP/USD rate on or before the day (the Bank of England skips UK holidays)."""
-    days = sorted(fx)
+def _usd_per_gbp(fx: dict[date, float], days: list[date], day: date, symbol: str) -> float:
+    """The latest GBP/USD rate on or before the day (the Bank of England skips UK holidays);
+    `days` is `fx`'s days, sorted."""
     at = bisect.bisect_right(days, day)
     if at == 0:
         raise ExportError(f"{symbol}: no GBP/USD rate on or before {day} to convert it to pounds")
@@ -373,9 +376,10 @@ def _in_currency(series: Series, currency: str, fx: dict[date, float] | None = N
         if not fx:
             raise ExportError(f"{series.symbol}: priced in USD but no GBP/USD series was fetched")
         unit = 100.0 if currency == "GBX" else 1.0
+        days = sorted(fx)
         out = []
         for b in series.bars:
-            to_gbp = unit / _usd_per_gbp(fx, b.day, series.symbol)
+            to_gbp = unit / _usd_per_gbp(fx, days, b.day, series.symbol)
             out.append(Bar(b.day, b.open * to_gbp, b.close * to_gbp))
         return out
     factor = {("GBP", "GBX"): 100.0, ("GBX", "GBP"): 0.01}.get((series.currency, currency))
@@ -606,6 +610,8 @@ def _export_fund(  # noqa: PLR0913, PLR0917 - the export's inputs
     today: date,
     eodhd_key: str,
     fx: dict[date, float] | None = None,
+    *,
+    accept_problems: bool = False,
 ) -> tuple[dict[str, Any], list[str]]:
     problems: list[str] = []
     checks = {}
@@ -617,6 +623,11 @@ def _export_fund(  # noqa: PLR0913, PLR0917 - the export's inputs
             s = fetch_eodhd(source.eodhd, eodhd_key, opener, today, yahoo.currency)
             check, found = _cross_check(s, yahoo)
             problems += found
+            if (s.bars[0].day - yahoo.bars[0].day).days > MAX_START_GAP_DAYS and not accept_problems:
+                raise ExportError(  # a free-plan key: stop before spending more of prod's daily calls
+                    f"{s.symbol}: EODHD starts {s.bars[0].day}, Yahoo {yahoo.bars[0].day}; a free-plan key"
+                    " returns only a year, so the export stopped before any further EODHD call"
+                )
         if (problem := yield_problem(source, s)) is not None:
             problems.append(problem)
         if s.skipped > MAX_SKIPPED_SHARE * (len(s.bars) + s.skipped):
@@ -629,6 +640,10 @@ def _export_fund(  # noqa: PLR0913, PLR0917 - the export's inputs
         }
         series.append(s)
     primary = series[-1]
+    if primary.currency not in {"GBP", "GBX"}:
+        problems.append(
+            f"{primary.symbol}: priced in {primary.currency}, not pounds or pence (not a GBP line)"
+        )
     bars, splices = splice(primary, series[:-1], fx)
     dev = [b for b in bars if b.day < hold_out]
     held = [b for b in bars if b.day >= hold_out]
@@ -688,7 +703,7 @@ def export(  # noqa: PLR0913 - the export's inputs
                 fx = values
         for fund in funds:
             manifest["funds"][fund.ticker], problems = _export_fund(
-                fund, hold_out, building, opener, today, eodhd_key, fx
+                fund, hold_out, building, opener, today, eodhd_key, fx, accept_problems=accept_problems
             )
             manifest["problems"] += problems
         if manifest["problems"] and not accept_problems:

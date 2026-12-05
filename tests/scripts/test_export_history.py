@@ -974,3 +974,22 @@ def test_list_mode_shows_the_bank_of_england_series_ranges() -> None:
 
 def test_the_bank_of_england_host_is_allowed() -> None:
     ex.check_url("https://www.bankofengland.co.uk/boeapps/database/x")
+
+
+def test_a_free_plan_key_stops_the_export_before_any_further_eodhd_call(tmp_path: Path) -> None:
+    second = ex.Fund("BBB", "research", ex.Source("BBB.L", "BBB.LSE", distributing=False), [])
+    p = {"AAA.L": yahoo(DAYS, CLOSES), "AAA.LSE": eodhd(DAYS[3:], CLOSES[3:])} | {
+        "BBB.L": yahoo(DAYS, CLOSES),
+        "BBB.LSE": eodhd(DAYS, CLOSES),
+    }
+    p["AAA.L"] = yahoo([date(2022, 10, 3), *DAYS], [99.0, *CLOSES])  # Yahoo three months earlier
+    fetched: list[str] = []
+    with pytest.raises(ex.ExportError, match="stopped before any further EODHD call"):
+        ex.export([FUND, second], date(2023, 1, 1), tmp_path / "e", opener(p, fetched), TODAY, eodhd_key=KEY)
+    assert [u for u in fetched if "BBB.LSE" in u] == []
+
+
+def test_a_trade_line_priced_in_dollars_is_a_problem(tmp_path: Path) -> None:
+    p = {"AAA.L": yahoo(DAYS, CLOSES, currency="USD"), "AAA.LSE": eodhd(DAYS, CLOSES)}
+    with pytest.raises(ex.ExportError, match="priced in USD, not pounds or pence"):
+        ex.export([FUND], date(2023, 1, 1), tmp_path / "e", opener(p), TODAY, eodhd_key=KEY)
