@@ -47,14 +47,15 @@ from research.validation import (
     streak_quantiles,
     window_ending,
 )
-from tradingbot.backtest.engine import BacktestConfig, Result, run
+from tradingbot.backtest.engine import BacktestConfig, CostModel, Result, run
 from tradingbot.domain.market import Bar, Instrument
 from tradingbot.domain.money import Currency
-from tradingbot.strategy.trend import month_end_days
+from tradingbot.strategy.trend import TrendParams, TrendStrategy, month_end_days
 
 ROOT = Path(__file__).resolve().parents[1]
 UNIVERSE = ROOT / "research" / "universe.toml"
 TRIAL_LOG = ROOT / "research" / "trial-log.md"
+REPLAY_NOTE = "**Replay** of a logged trial through the current code; nothing was added to the trial log."
 
 INITIAL_CASH = Decimal(1000)  # the real account size
 STEP = Decimal("0.001")  # Trading 212's quantity step (owner's API check, 2026-11-23)
@@ -221,14 +222,12 @@ def run_trial(  # noqa: PLR0913 - one trial's parameters
 ) -> Trial:
     cost = COST * (2 if costs == "2x" else 1)
     config = BacktestConfig(
-        initial_cash=INITIAL_CASH,
-        steps=dict.fromkeys(history, STEP),
-        cost_per_side=cost,
-        sma_days=sma_days,
-        vol_target=vol_target,
-        signal_months=trial_set.signal_months,
+        initial_cash=INITIAL_CASH, steps=dict.fromkeys(history, STEP), costs=CostModel(cost)
     )
-    result = run(history, config)
+    strategy = TrendStrategy(
+        TrendParams(sma_days=sma_days, vol_target=vol_target, signal_months=trial_set.signal_months)
+    )
+    result = run(history, strategy, config)
     kept = [(d, float(e)) for d, e in result.equity if d >= start]
     return Trial(
         f"{trial_set.prefix}{name}",
@@ -283,11 +282,10 @@ def same_decisions_when_cut(
     that day as the full run."""
     days = sorted({b.day for bars in history.values() for b in bars})
     cut = next(d for d in days if d > month_end)
-    config = BacktestConfig(
-        initial_cash=INITIAL_CASH, steps=dict.fromkeys(history, STEP), signal_months=signal_months
-    )
-    full = run(history, config)
-    part = run({i: [b for b in bars if b.day <= cut] for i, bars in history.items()}, config)
+    config = BacktestConfig(initial_cash=INITIAL_CASH, steps=dict.fromkeys(history, STEP))
+    strategy = TrendStrategy(TrendParams(signal_months=signal_months))
+    full = run(history, strategy, config)
+    part = run({i: [b for b in bars if b.day <= cut] for i, bars in history.items()}, strategy, config)
     decided = [(d, x.reason, x.approved) for d, x in full.decisions if d <= cut]
     return (
         bool(decided)
@@ -579,7 +577,11 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0911 - each refu
     )
     parser.add_argument("--report", type=Path, required=True, help="where to write the report")
     parser.add_argument("--trial-log", type=Path, default=TRIAL_LOG)
-    parser.add_argument("--rerun-reason", default="", help="required when this trial already has rows")
+    once = parser.add_mutually_exclusive_group()
+    once.add_argument("--rerun-reason", default="", help="required when this trial already has rows")
+    once.add_argument(
+        "--replay", action="store_true", help="rerun a logged trial to check its figures; logs nothing"
+    )
     parser.add_argument(
         "--trial", type=int, choices=sorted(TRIAL_SETS), required=True, help="the strategy trial"
     )
@@ -603,7 +605,11 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0911 - each refu
     except ValueError:
         print(f"refused: {args.trial_log} has a malformed row", file=sys.stderr)
         return 1
-    if any(r[0] == f"{trial_set.prefix}base" for r in rows) and not args.rerun_reason:
+    ran = [k for k, r in enumerate(rows) if r[0].startswith(f"{trial_set.prefix}base")]
+    if args.replay and not ran:
+        print(f"refused: trial {args.trial} has no logged runs to replay", file=sys.stderr)
+        return 2
+    if ran and not (args.rerun_reason or args.replay):
         print(
             "the trial log already has runs: a rerun needs --rerun-reason (it is a new trial)",
             file=sys.stderr,
@@ -648,8 +654,14 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0911 - each refu
         commit=commit or "unknown",
         seed=BOOT_SEED,
         samples=BOOT_SAMPLES,
-        logged=logged + len(results["trials"]),
+        # a replay counts the rows logged up to the trial's first run, as that run did
+        logged=(ran[0] if args.replay else logged) + len(results["trials"]),
     )
+    if args.replay:
+        title, rest = text.split("\n", 1)
+        args.report.write_text(f"{title}\n\n{REPLAY_NOTE}\n{rest}")
+        print(f"replay ({'GO' if results['gate'].go else 'NO-GO'}): report written to {args.report}")
+        return 0
     args.report.write_text(text)  # the report first: a failure here logs nothing
     for t in results["trials"].values():
         log_trial(

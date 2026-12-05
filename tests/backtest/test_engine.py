@@ -10,14 +10,15 @@ import pytest
 
 from tests.backtest.synthetic import UNIVERSE, market
 from tests.bars import bars, weekdays
-from tradingbot.backtest.engine import BacktestConfig, run
+from tradingbot.backtest.engine import BacktestConfig, CostModel, run
 from tradingbot.data.prices import DataError
 from tradingbot.domain.market import Bar, Instrument, Side
 from tradingbot.domain.money import Currency
-from tradingbot.strategy.trend import month_end_days
+from tradingbot.strategy.trend import TrendParams, TrendStrategy, month_end_days
 
 STEPS = {i: Decimal("0.0001") for i in UNIVERSE}
 CONFIG = BacktestConfig(initial_cash=Decimal(1000), steps=STEPS)
+TREND = TrendStrategy(TrendParams())
 REGRESSION = Path(__file__).with_name("regression.json")
 
 
@@ -28,7 +29,7 @@ def history() -> dict[Instrument, list]:
 
 @pytest.fixture(scope="module")
 def result(history):
-    return run(history, CONFIG)
+    return run(history, TREND, CONFIG)
 
 
 def test_cash_only_until_any_trend_is_established(result) -> None:
@@ -48,7 +49,7 @@ def test_fills_are_at_the_next_open_with_costs(history, result) -> None:
     bar = next(b for b in history[fill.instrument] if b.day == fill.day)
     expected_price = Decimal(repr(bar.open)) / (100 if fill.instrument.currency is Currency.GBX else 1)
     assert fill.price_gbp == expected_price
-    assert fill.cost == fill.quantity * fill.price_gbp * CONFIG.cost_per_side
+    assert fill.cost == fill.quantity * fill.price_gbp * CONFIG.costs.per_side(fill.instrument)
 
 
 def test_equity_is_marked_every_day_and_never_negative(history, result) -> None:
@@ -73,24 +74,24 @@ def test_no_holding_is_bought_above_the_risk_cap(history, result) -> None:
 
 def test_a_truncated_history_gives_the_same_past(history) -> None:
     # no lookahead: cutting the future off never changes what already happened
-    full = run(history, CONFIG)
+    full = run(history, TREND, CONFIG)
     cut_day = full.equity[500][0]
-    cut = run({i: [b for b in bs if b.day <= cut_day] for i, bs in history.items()}, CONFIG)
+    cut = run({i: [b for b in bs if b.day <= cut_day] for i, bs in history.items()}, TREND, CONFIG)
     assert cut.equity == full.equity[:501]
     assert cut.fills == [f for f in full.fills if f.day <= cut_day]
 
 
 def test_double_costs_cost_more(history, result) -> None:
     doubled = run(
-        history, BacktestConfig(initial_cash=Decimal(1000), steps=STEPS, cost_per_side=Decimal("0.003"))
+        history,
+        TREND,
+        BacktestConfig(initial_cash=Decimal(1000), steps=STEPS, costs=CostModel(Decimal("0.003"))),
     )
     assert doubled.equity[-1][1] < result.equity[-1][1]
 
 
 def test_neighbour_parameters_change_the_result(history, result) -> None:
-    other = run(
-        history, BacktestConfig(initial_cash=Decimal(1000), steps=STEPS, sma_days=150, vol_target=0.05)
-    )
+    other = run(history, TrendStrategy(TrendParams(sma_days=150, vol_target=0.05)), CONFIG)
     assert other.equity[-1][1] != result.equity[-1][1]
 
 
@@ -98,14 +99,14 @@ def test_bad_history_is_refused() -> None:
     eq = UNIVERSE[0]
     broken = bars(eq, [100.0, 10_000.0])  # pounds read as pence
     with pytest.raises(DataError):
-        run({eq: broken}, CONFIG)
+        run({eq: broken}, TREND, CONFIG)
 
 
 def test_an_unadjusted_ten_for_one_split_is_refused() -> None:
     # history must be adjusted for corporate actions; a raw split looks like a 10x jump
     eq = UNIVERSE[0]
     with pytest.raises(DataError):
-        run({eq: bars(eq, [100.0, 10.0])}, CONFIG)
+        run({eq: bars(eq, [100.0, 10.0])}, TREND, CONFIG)
 
 
 def test_a_fund_that_starts_later_stays_cash_until_it_has_210_days() -> None:
@@ -116,7 +117,7 @@ def test_a_fund_that_starts_later_stays_cash_until_it_has_210_days() -> None:
         eq: bars(eq, [100 + t * 0.1 for t in range(600)]),
         late: bars(late, [50 + t * 0.1 for t in range(300)], start=days[300]),
     }
-    late_fills = [f.day for f in run(history, CONFIG).fills if f.instrument == late]
+    late_fills = [f.day for f in run(history, TREND, CONFIG).fills if f.instrument == late]
     late_days = sorted(b.day for b in history[late])
     assert late_fills  # it does trade once it has 210 days
     assert min(late_fills) > late_days[209]
@@ -142,7 +143,7 @@ def _first_buy_fraction(res) -> float:
 
 
 def test_the_volatility_cap_binds_when_the_target_is_low(history, result) -> None:
-    capped = run(history, BacktestConfig(initial_cash=Decimal(1000), steps=STEPS, vol_target=0.02))
+    capped = run(history, TrendStrategy(TrendParams(vol_target=0.02)), CONFIG)
     assert _first_buy_fraction(result) > 0.2  # uncapped: a full 25% sleeve
     assert _first_buy_fraction(capped) < 0.15  # a ~4%-vol sleeve scaled to a 2% target
     assert capped.equity[-1][1] != result.equity[-1][1]
@@ -166,7 +167,7 @@ def test_a_later_price_never_changes_a_signal_days_decisions(history, result) ->
         i: [b if b.day <= signal_day else Bar(i, b.day, open=b.open * 1.5, close=b.close * 1.5) for b in bs]
         for i, bs in history.items()
     }
-    again = run(shocked, CONFIG)
+    again = run(shocked, TREND, CONFIG)
     assert [d for d in again.decisions if d[0] == signal_day] == [
         d for d in result.decisions if d[0] == signal_day
     ]
@@ -182,7 +183,9 @@ def test_an_order_for_a_fund_without_a_session_waits_for_its_next_one() -> None:
         eq: [Bar(eq, d, open=c, close=c) for d, c in zip(days, up, strict=True) if d != gap],
         other: [Bar(other, d, open=50.0, close=50.0) for d in days],
     }
-    fills = [f for f in run(history, CONFIG).fills if f.instrument == eq and f.signal_day == signal_day]
+    fills = [
+        f for f in run(history, TREND, CONFIG).fills if f.instrument == eq and f.signal_day == signal_day
+    ]
     assert [f.day for f in fills] == [days[days.index(gap) + 1]]
 
 
@@ -192,7 +195,7 @@ def test_an_order_for_a_fund_without_a_session_waits_for_its_next_one() -> None:
 )
 def test_backtest_parameters_are_checked(bad: dict[str, object]) -> None:
     with pytest.raises(ValueError, match=r"sma_days|vol_target"):
-        BacktestConfig(initial_cash=Decimal(1000), steps=STEPS, **bad)  # type: ignore[arg-type]
+        TrendParams(**bad)  # type: ignore[arg-type]
 
 
 # --- quarterly signal dates (strategy trial 2, docs/strategies/trend-quarterly.md) ----------
@@ -200,19 +203,17 @@ QUARTERS = frozenset({3, 6, 9, 12})
 
 
 def test_quarterly_signals_decide_only_at_quarter_ends(history) -> None:
-    config = BacktestConfig(
-        initial_cash=Decimal(1000), steps={i: Decimal("0.001") for i in history}, signal_months=QUARTERS
-    )
-    quarterly = run(history, config)
+    config = BacktestConfig(initial_cash=Decimal(1000), steps={i: Decimal("0.001") for i in history})
+    quarterly = run(history, TrendStrategy(TrendParams(signal_months=QUARTERS)), config)
     assert quarterly.decisions
     assert {day.month for day, _ in quarterly.decisions} <= QUARTERS
 
 
 def test_quarterly_signals_trade_less_than_monthly(history, result) -> None:
-    config = BacktestConfig(
-        initial_cash=Decimal(1000), steps={i: Decimal("0.001") for i in history}, signal_months=QUARTERS
+    config = BacktestConfig(initial_cash=Decimal(1000), steps={i: Decimal("0.001") for i in history})
+    assert len(run(history, TrendStrategy(TrendParams(signal_months=QUARTERS)), config).fills) < len(
+        result.fills
     )
-    assert len(run(history, config).fills) < len(result.fills)
 
 
 def test_the_default_still_decides_every_month(result) -> None:
@@ -222,4 +223,4 @@ def test_the_default_still_decides_every_month(result) -> None:
 @pytest.mark.parametrize("months", [frozenset(), frozenset({0}), frozenset({13})])
 def test_signal_months_must_be_calendar_months(months: frozenset[int]) -> None:
     with pytest.raises(ValueError, match="signal_months"):
-        BacktestConfig(initial_cash=Decimal(1000), steps={}, signal_months=months)
+        TrendParams(signal_months=months)

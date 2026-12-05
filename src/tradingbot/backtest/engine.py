@@ -1,12 +1,15 @@
-"""Day-by-day backtest of the long-or-cash trend system (ADR-0015, ADR-0016).
+"""Day-by-day backtest of any strategy plug-in (ADR-0015, ADR-0016, ADR-0021).
 
 It shares `strategy`, `portfolio` and `risk` with the live job and has its own fill
 simulator (it can't use `execution` or brokers). Each trading day:
-1. at the open, fill the orders risk approved on the previous signal date, at that open
-   plus costs (sells first; a buy that the open makes unaffordable is shrunk to cash);
-2. at the close, mark equity and the high-water mark;
-3. on a completed month's last trading day, compute signals, sleeve weights, the
-   volatility cap and orders, and pass them through `risk.review` with this day's state.
+1. credit interest on the cash held overnight, if the config gives a cash-rate series;
+2. at the open, fill the orders risk approved on the previous decision day, at that open
+   plus the cost model's cost for the instrument (sells first; a buy that the open makes
+   unaffordable is shrunk to cash);
+3. at the close, mark equity and the high-water mark;
+4. on one of the strategy's decision days, ask it for target weights from a market view
+   cut at that close, turn them into orders and pass them through `risk.review` with this
+   day's state.
 Sale proceeds never fund buys decided in the same run, as in live trading: buys are
 limited to the cash held before that day's sells. An order for a fund with no session
 that day waits for the fund's next session (until the next signal replaces it).
@@ -14,44 +17,56 @@ that day waits for the fund's next session (until the next signal replaces it).
 
 from __future__ import annotations
 
+import bisect
+import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import ROUND_FLOOR, Context, Decimal, DivisionByZero, InvalidOperation, Overflow, localcontext
 
 from tradingbot.data.prices import validate_history
 from tradingbot.domain.market import Bar, Instrument, Order, Side, price_money
 from tradingbot.domain.money import Currency, Money
-from tradingbot.portfolio.weights import VOL_TARGET, daily_returns, orders_for, sleeve_weights, vol_scaled
+from tradingbot.portfolio.weights import orders_for
 from tradingbot.risk.limits import Limits
 from tradingbot.risk.review import AccountState, Decision, review
-from tradingbot.strategy.trend import SMA_DAYS, month_end_days, signals
+from tradingbot.strategy.base import MarketView, Strategy, Targets
 
 _CONTEXT = Context(prec=28, rounding=ROUND_FLOOR, traps=[InvalidOperation, DivisionByZero, Overflow])
 ZERO = Decimal(0)
+DAYS_PER_YEAR = 365  # interest accrues per calendar day, as UK savings rates do
+
+
+@dataclass(frozen=True)
+class CostModel:
+    """Cost per side as a fraction of traded value (spread and FX): a default, with overrides
+    per instrument. Moving cash costs nothing."""
+
+    default: Decimal = Decimal("0.0015")
+    overrides: Mapping[Instrument, Decimal] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        for cost in (self.default, *self.overrides.values()):
+            if not (cost.is_finite() and 0 <= cost < 1):
+                raise ValueError(f"a cost per side must be a fraction in [0, 1), got {cost}")
+
+    def per_side(self, instrument: Instrument) -> Decimal:
+        return self.overrides.get(instrument, self.default)
+
+    def scaled(self, multiplier: Decimal) -> CostModel:
+        """Every cost times `multiplier` (an experiment's 1x, 2x... cost levels)."""
+        return CostModel(self.default * multiplier, {i: c * multiplier for i, c in self.overrides.items()})
 
 
 @dataclass(frozen=True)
 class BacktestConfig:
     initial_cash: Decimal  # GBP
     steps: Mapping[Instrument, Decimal]  # quantity step per instrument
-    cost_per_side: Decimal = Decimal("0.0015")  # spread and FX, as a fraction of traded value
+    costs: CostModel = field(default_factory=CostModel)
     limits: Limits = field(default_factory=Limits)
-    sma_days: int = SMA_DAYS  # production value; others only for logged stability trials
-    vol_target: float = VOL_TARGET
-    # Calendar months whose last trading day is a signal date; None (production) means every
-    # month. Other values exist only for logged strategy trials (trend-quarterly.md).
-    signal_months: frozenset[int] | None = None
-
-    def __post_init__(self) -> None:
-        if self.signal_months is not None and (
-            not self.signal_months or not self.signal_months <= frozenset(range(1, 13))
-        ):
-            raise ValueError(f"signal_months must be calendar months 1-12, got {sorted(self.signal_months)}")
-        if self.sma_days < 2:  # noqa: PLR2004 - an average needs two days
-            raise ValueError(f"sma_days must be at least 2, got {self.sma_days}")
-        if not 0 < self.vol_target < 1:  # also false for NaN
-            raise ValueError(f"vol_target must be a fraction between 0 and 1, got {self.vol_target}")
+    # Interest on uninvested cash, percent a year by date (the latest on or before each day
+    # applies); None means cash earns nothing.
+    cash_rate: Mapping[date, float] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +87,8 @@ class Result:
     cash: list[Decimal]  # GBP at each close
     fills: list[Fill]
     decisions: list[tuple[date, Decision]]
+    targets: list[tuple[date, Targets]] = field(default_factory=list)  # the strategy's, per decision day
+    interest: Decimal = ZERO  # GBP credited on cash over the whole run
 
 
 def _gbp(bar_price: float, instrument: Instrument) -> Decimal:
@@ -88,26 +105,48 @@ class _Book:
         return self.cash + sum((q * self.last_close[i] for i, q in self.holdings.items() if q), ZERO)
 
 
-def run(history: Mapping[Instrument, Sequence[Bar]], config: BacktestConfig) -> Result:
-    """Simulate the strategy over `history` (adjusted daily bars per instrument)."""
+def run(history: Mapping[Instrument, Sequence[Bar]], strategy: Strategy, config: BacktestConfig) -> Result:
+    """Simulate `strategy` over `history` (adjusted daily bars per instrument)."""
     for instrument, bars in history.items():
         validate_history(instrument, bars)
     with localcontext(_CONTEXT):
-        return _run(history, config)
+        return _run(history, strategy, config)
 
 
-def _run(history: Mapping[Instrument, Sequence[Bar]], config: BacktestConfig) -> Result:
+class _CashRate:
+    """The latest rate on or before a day, as a Decimal fraction a year."""
+
+    def __init__(self, series: Mapping[date, float], first_day: date) -> None:
+        self._days = sorted(series)
+        if not self._days or self._days[0] > first_day:
+            raise ValueError(f"the cash-rate series must start on or before {first_day}")
+        for day, rate in series.items():
+            if not (math.isfinite(rate) and -5 <= rate <= 25):  # noqa: PLR2004 - a sane rate in percent
+                raise ValueError(f"cash rate {rate} on {day} is not a plausible percentage")
+        self._rates = [Decimal(repr(series[d])) / 100 for d in self._days]
+
+    def on(self, day: date) -> Decimal:
+        return self._rates[bisect.bisect_right(self._days, day) - 1]
+
+
+def _run(history: Mapping[Instrument, Sequence[Bar]], strategy: Strategy, config: BacktestConfig) -> Result:
     by_day = {i: {b.day: b for b in bars} for i, bars in history.items()}
     days = sorted({d for bars in by_day.values() for d in bars})
-    signal_days = {
-        d for d in month_end_days(days) if config.signal_months is None or d.month in config.signal_months
-    }
+    decision_days = strategy.decision_days(days)
+    rate = _CashRate(config.cash_rate, days[0]) if config.cash_rate is not None and days else None
     book = _Book(config.initial_cash, {i: ZERO for i in history})
     mark = config.initial_cash
     day_start = config.initial_cash
     pending: list[tuple[date, Order]] = []
     result = Result([], [], [], [])
+    interest = ZERO
+    previous: date | None = None
     for day in days:
+        if rate is not None and previous is not None and book.cash > 0:
+            earned = book.cash * rate.on(previous) * (day - previous).days / DAYS_PER_YEAR
+            book.cash += earned
+            interest += earned
+        previous = day
         pending = _fill(book, pending=pending, by_day=by_day, day=day, config=config, result=result)
         for i, bars in by_day.items():
             if day in bars:
@@ -116,9 +155,10 @@ def _run(history: Mapping[Instrument, Sequence[Bar]], config: BacktestConfig) ->
         mark = max(mark, equity)
         result.equity.append((day, equity))
         result.cash.append(book.cash)
-        if day in signal_days:
+        if day in decision_days:
             pending = _decide(
                 book,
+                strategy=strategy,
                 history=history,
                 by_day=by_day,
                 day=day,
@@ -129,12 +169,13 @@ def _run(history: Mapping[Instrument, Sequence[Bar]], config: BacktestConfig) ->
                 result=result,
             )
         day_start = equity
-    return result
+    return replace(result, interest=interest)
 
 
 def _decide(  # noqa: PLR0913 - one day's full state
     book: _Book,
     *,
+    strategy: Strategy,
     history: Mapping[Instrument, Sequence[Bar]],
     by_day: Mapping[Instrument, Mapping[date, Bar]],
     day: date,
@@ -144,9 +185,9 @@ def _decide(  # noqa: PLR0913 - one day's full state
     config: BacktestConfig,
     result: Result,
 ) -> list[tuple[date, Order]]:
-    weights = sleeve_weights(signals(history, day, config.sma_days))
-    returns = {i: daily_returns(bars, day) for i, bars in history.items()}
-    weights = vol_scaled(weights, returns, config.vol_target)
+    targets = strategy.targets(MarketView(history, day, config.cash_rate))
+    result.targets.append((day, targets))
+    weights = dict.fromkeys(history, 0.0) | dict(targets.weights)
     quotes = {i: price_money(i, bars[day].close) for i, bars in by_day.items() if day in bars}
     gbp = Currency.GBP
     orders = orders_for(
@@ -188,13 +229,13 @@ def _fill(  # noqa: PLR0913 - the day's fills need the book, the orders and the 
         quantity = order.quantity
         if order.side is Side.BUY:
             # the open may gap above the signal close: never spend more than the cash
-            affordable = spendable / (price * (1 + config.cost_per_side))
+            affordable = spendable / (price * (1 + config.costs.per_side(order.instrument)))
             step = config.steps[order.instrument]
             quantity = min(quantity, (affordable / step).to_integral_value() * step)
             if quantity <= 0:
                 continue
         value = quantity * price
-        cost = value * config.cost_per_side
+        cost = value * config.costs.per_side(order.instrument)
         sign = 1 if order.side is Side.BUY else -1
         book.cash -= sign * value + cost
         if order.side is Side.BUY:
