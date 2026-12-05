@@ -1038,15 +1038,15 @@ def test_list_still_shows_a_bad_yahoo_open() -> None:
     assert "FAILED" in lines[0] and "far from close" in lines[0]
 
 
-SPEC_A_PROXIES = {  # docs/strategies/etf-rotation.md's table, oldest first; first dates from --list
+SPEC_A_PROXIES = {  # docs/strategies/etf-rotation.md's table, literally, oldest first
     "VUSA": ["SPY", "IUSA.L"],
     "EQQQ": ["QQQ"],
     "VERX": ["IEUX.L"],
     "VUKE": ["ISF.L"],
     "VMID": ["MIDD.L"],
-    "VJPN": ["EWJ", "IJPN.L"],
+    "VJPN": ["EWJ"],
     "VAPX": ["EPP"],
-    "EMIM": ["EEM", "IEEM.L"],
+    "EMIM": ["EEM"],
     "IWDP": [],
     "IGLT": [],
     "INXG": [],
@@ -1071,3 +1071,21 @@ def test_the_commodity_bucket_trades_its_gbp_line() -> None:
     cmop = next(f for f in ex.load_universe()[0] if f.ticker == "CMOP")
     assert (cmop.primary.yahoo, cmop.primary.eodhd, cmop.role) == ("CMOP.L", "CMOP.LSE", "research")
     assert [c.yahoo for c in cmop.candidates] == []
+
+
+def test_a_bad_yahoo_open_on_gbp_usd_doesnt_stop_the_export(tmp_path: Path) -> None:
+    # the Bank of England's rate is used; Yahoo's GBPUSD=X only cross-checks its closes
+    fx_days = [date(2022, 12, 29), date(2022, 12, 30), date(2023, 1, 3), date(2023, 1, 4)]
+    fx = [1.2, 1.21, 1.2, 1.19]
+    bad = yahoo(fx_days, fx, opens=[1.2, 1.21 * 0.7, 1.2, 1.19], currency="USD")
+    manifest = ex.export(
+        [FUND],
+        date(2023, 1, 1),
+        tmp_path / "out",
+        boe_opener(series_pages() | {"GBPUSD=X": bad}),
+        TODAY,
+        eodhd_key=KEY,
+        series=(GBPUSD, BANKRATE),
+    )
+    assert manifest["problems"] == []
+    assert (tmp_path / "out" / "holdout" / "series" / "GBPUSD.csv").exists()

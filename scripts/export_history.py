@@ -25,7 +25,7 @@ The export:
   a level gap or EODHD history starting well after Yahoo's (a free-plan key returns only a
   year) refuses the export (--accept-problems overrides; the manifest records it). The
   series with no EODHD symbol is Yahoo's alone, and the manifest says so. It needs the paid
-  plan; one EODHD call per series (18 with no research proxies chosen, about 35 with them).
+  plan; one EODHD call per series (30 with the proxies chosen 2026-12-05: 17 funds, 13 proxies).
   After the paid month, don't run it. A free-plan key is recognised on the first series (its
   history starts a year ago, well after Yahoo's) and the export stops there, before spending
   more of the 20 daily calls prod shares; run it after a completed 07:15 prod run and never on

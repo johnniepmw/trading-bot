@@ -358,6 +358,24 @@ def test_the_last_window_ends_on_the_last_day(results: dict[str, object]) -> Non
 
 # --- strategy trial 2: quarter ends (docs/strategies/trend-quarterly.md) ----------------------
 UNPINNED_2 = rb.TrialSet(2, "t2-", rb.QUARTERS, None)  # trial 2's rule on the synthetic export
+UNPINNED_1 = rb.TrialSet(1, "", None, None)  # trial 1's rule on the synthetic export
+
+
+@pytest.fixture(autouse=True)
+def trial_1_unpinned(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The synthetic export isn't the 2026-11 one: runs of trial 1 here use its rule unpinned."""
+    monkeypatch.setitem(rb.TRIAL_SETS, 1, UNPINNED_1)
+
+
+def test_trial_1_is_pinned_to_the_2026_11_export_like_trial_2() -> None:
+    pins = ("manifest_sha256", "series_start", "return_days", "funds")
+    assert [getattr(rb.TRIAL_1, p) for p in pins] == [getattr(rb.TRIAL_2, p) for p in pins]
+
+
+def test_trial_1_refuses_another_export(export: Path) -> None:
+    history = rb.load_trade_history(export, rb.verify(export))
+    with pytest.raises(rb.DevFolderError, match="trial 1 is pinned to another export"):
+        rb.check_pins(rb.TRIAL_1, "not-the-2026-11-manifest", history)
 
 
 def test_trial_2_decides_only_at_quarter_ends_and_names_its_runs(export: Path) -> None:

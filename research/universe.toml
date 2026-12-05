@@ -2,7 +2,8 @@
 # Read by scripts/export_history.py. Market data only; no account data. A high-risk path:
 # it defines what can be traded and where the hold-out starts.
 #
-# Symbols are UNVERIFIED until the owner's `--list` run and Phase 0 API check: Yahoo uses
+# Symbols were checked by the owner's `--list` run (2026-12-05); tradability on Trading 212
+# needs the Phase 0 API check. Yahoo uses
 # ".L" for the London Stock Exchange, EODHD ".LSE". A series with an EODHD symbol takes its
 # prices from EODHD (the paid plan's full history), checked against Yahoo's; one without
 # (the Vanguard fund under VAGP, which EODHD doesn't list on the LSE) is Yahoo's alone. `distributing` says whether the series
@@ -43,11 +44,9 @@ role = "trade"
 yahoo = "EMIM.L"
 eodhd = "EMIM.LSE"
 distributing = false
-# chosen by the owner from --list first dates only, 2026-12-05 (Spec A table; UK-listed first)
-proxies = [
-  { yahoo = "EEM", eodhd = "EEM.US", distributing = true },        # USD, from 2003
-  { yahoo = "IEEM.L", eodhd = "IEEM.LSE", distributing = true },   # from 2009 on Yahoo
-]
+# chosen from --list first dates only, 2026-12-05: Spec A's table names this US fund alone
+proxies = [{ yahoo = "EEM", eodhd = "EEM.US", distributing = true }]   # USD, from 2003
+candidates = [{ yahoo = "IEEM.L", eodhd = "IEEM.LSE", distributing = true }]   # not in the table
 
 [[fund]]
 ticker = "IGLT"   # UK gilts
@@ -95,7 +94,7 @@ eodhd = "SSAC.LSE"
 distributing = false
 proxies = []
 
-# --- Spec A and B buckets (research only; symbols and flags unverified until --list) ---
+# --- Spec A and B buckets (research only; proxies chosen from --list first dates, 2026-12-05) ---
 
 [[fund]]
 ticker = "VUSA"   # US large cap, S&P 500
@@ -142,11 +141,9 @@ role = "research"
 yahoo = "VJPN.L"
 eodhd = "VJPN.LSE"
 distributing = true
-# chosen by the owner from --list first dates only, 2026-12-05 (Spec A table; UK-listed first)
-proxies = [
-  { yahoo = "EWJ", eodhd = "EWJ.US", distributing = true },        # USD, from 1996
-  { yahoo = "IJPN.L", eodhd = "IJPN.LSE", distributing = true },   # from 2009 on Yahoo
-]
+# chosen from --list first dates only, 2026-12-05: Spec A's table names this US fund alone
+proxies = [{ yahoo = "EWJ", eodhd = "EWJ.US", distributing = true }]   # USD, from 1996
+candidates = [{ yahoo = "IJPN.L", eodhd = "IJPN.LSE", distributing = true }]   # not in the table
 
 [[fund]]
 ticker = "VAPX"   # Asia Pacific ex-Japan, FTSE Developed Asia Pacific ex Japan
@@ -163,9 +160,10 @@ role = "research"
 yahoo = "IWDP.L"
 eodhd = "IWDP.LSE"
 distributing = true
-# No proxy (owner's --list, 2026-12-05): RWO, the only older global property candidate, fails
-# Yahoo's own checks (2008-12-01) and starts in 2008, so it would add months at most; IWDP
-# joins on its own history.
+# No proxy (owner's --list, 2026-12-05, first dates only): RWO, the only global property
+# candidate, starts in 2008, barely before IWDP's 2009 Yahoo start; EODHD's IWDP history (the
+# fund listed in 2006) may start before RWO, and then no splice is possible. IWDP joins on its
+# own history, as the spec allows.
 proxies = []
 candidates = [
   { yahoo = "RWO", eodhd = "RWO.US", distributing = true },

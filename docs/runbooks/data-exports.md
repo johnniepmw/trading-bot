@@ -33,7 +33,7 @@ browser tab doesn't stop a long run.
    Done for the 2026-12-05 run: `docs/exec-plans/completed/2026-12-05-proxy-choice.md`.
 4. After that PR merges: `git pull`, then
    `python3 scripts/export_history.py --out ~/history-export-$(date +%F)` and paste the EODHD
-   key at the hidden prompt. About 32 EODHD calls. As ADR-0018 requires, run it only after a
+   key at the hidden prompt. About 30 EODHD calls. As ADR-0018 requires, run it only after a
    completed 07:15 prod run and never on a month end's action day. With an expired (free-plan)
    key it stops after the first fund rather than spending prod's 20 daily calls.
 5. `gcloud storage cp -r ~/history-export-<date> gs://<your-private-bucket>/history-<date>`
