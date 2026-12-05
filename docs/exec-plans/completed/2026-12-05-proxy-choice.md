@@ -69,7 +69,9 @@ lapses.
   starts in 2002, before Yahoo's, and older LSE opens can be wrong as they can be missing.
 - Fix (follow-up PR): an EODHD open more than 20% from its close is treated like a missing open,
   as the export already treats missing ones: the close stands in, the day is listed under
-  `bad_opens` in the manifest, and more than 1% of a series' rows is a problem. Yahoo-only
+  `bad_opens` in the manifest, and more than 1% of a series' rows is a problem, as is a bad-open
+  day whose close is also over 20% from the day before (the close may be the bad print). This
+  applies in every year, not only before 2009: EODHD's opens were never cross-checked anyway. Yahoo-only
   series and 10x close jumps still refuse. A close-for-open on a rare day moves a backtest fill
   to that day's close; the alternative was no history before Yahoo's 2009 start.
 - The owner agreed on PR #100: rerun with `--accept-problems` if every problem is "has no Yahoo

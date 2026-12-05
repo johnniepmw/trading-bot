@@ -14,7 +14,9 @@ The export:
 - downloads daily bars and uses the adjusted (total-return) close, with the open adjusted by
   the same factor: from EODHD (the paid plan's full history) for every series with an EODHD
   symbol, from Yahoo Finance for the rest (the Vanguard fund under VAGP); drops today's
-  partial bar and duplicate rows, and refuses implausible jumps or opens far from closes;
+  partial bar and duplicate rows, and refuses implausible jumps; an open far from its close
+  refuses a Yahoo series, while in an EODHD series the close stands in for it, as for a missing
+  open (listed as `bad_opens`; over 1% of rows, or a close that jumped too, is a problem);
 - checks each series' implied dividend yield, year by year, against whether it is marked
   distributing (Yahoo misses some London dividends or records them in the wrong unit);
 - splices proxies (older funds on the same index) under a fund's history, scaled by the
@@ -362,10 +364,10 @@ def fetch_eodhd(symbol: str, key: str, opener: Opener, today: date, currency: st
             continue
         has_open = _finite_positive(open_)  # older LSE rows can lack an open: the close stands in
         opens_filled += not has_open
-        if has_open and abs(open_ / close - 1) > MAX_OPEN_CLOSE_GAP:  # or have a wrong one: likewise
-            bad_opens.append(day)
-            has_open = False
         factor = adj / close
+        if has_open and abs(open_ * factor / adj - 1) > MAX_OPEN_CLOSE_GAP:  # as _check_bars measures
+            bad_opens.append(day)  # or a wrong one: likewise
+            has_open = False
         by_day[day] = (Bar(day, (open_ if has_open else close) * factor, adj), factor)
     if not by_day:
         raise ExportError(f"{symbol}: no EODHD data")
@@ -645,6 +647,15 @@ def _export_fund(  # noqa: PLR0913, PLR0917 - the export's inputs
                 )
         if (problem := yield_problem(source, s)) is not None:
             problems.append(problem)
+        closes = {b.day: b.close for b in s.bars}
+        days = sorted(closes)
+        for day in s.bad_opens:  # the close stands in: unless it jumped too, which may be the bad print
+            before = days.index(day) - 1
+            if before >= 0 and abs(closes[day] / closes[days[before]] - 1) > MAX_OPEN_CLOSE_GAP:
+                problems.append(
+                    f"{s.symbol} {day}: open far from close, and the close is"
+                    f" {closes[day] / closes[days[before]] - 1:+.0%} on the day before"
+                )
         if len(s.bad_opens) > MAX_SKIPPED_SHARE * len(s.bars):
             problems.append(
                 f"{s.symbol}: {len(s.bad_opens)} of {len(s.bars)} opens are far from their closes"

@@ -1118,3 +1118,17 @@ def test_many_bad_eodhd_opens_are_a_problem(tmp_path: Path, monkeypatch: pytest.
     with pytest.raises(ex.ExportError, match=r"AAA\.LSE: 2 of 5 opens are far from their closes"):
         ex.export([FUND], date(2023, 1, 1), tmp_path / "out", opener(pages_), TODAY, eodhd_key=KEY)
     assert not (tmp_path / "out").exists()
+
+
+def test_a_bad_eodhd_open_on_a_day_the_close_also_jumped_is_a_problem(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # either print may be the wrong one: the close can't simply stand in
+    monkeypatch.setattr(ex, "MAX_SKIPPED_SHARE", 0.25)
+    rows = json.loads(eodhd(DAYS, CLOSES))
+    rows[2] |= {"open": CLOSES[1], "close": CLOSES[1] * 1.5, "adjusted_close": CLOSES[1] * 1.5}
+    pages_ = {"AAA.L": yahoo(DAYS, CLOSES), "AAA.LSE": json.dumps(rows).encode()}
+    with pytest.raises(
+        ex.ExportError, match=r"open far from close, and the close is \+50% on the day before"
+    ):
+        ex.export([FUND], date(2023, 1, 1), tmp_path / "out", opener(pages_), TODAY, eodhd_key=KEY)
