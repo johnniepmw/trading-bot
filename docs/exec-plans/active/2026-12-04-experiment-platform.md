@@ -133,8 +133,8 @@ becomes one profile and `profit-first` (ADR-0022) another.
 - An IG adapter behind the existing broker interface, demo first: spread bets, guaranteed
   stops, closing positions.
 - The safeguards in [ADR-0023](../../adr/0023-margin-and-short-safeguards.md) are built and
-  tested before any margin or short position, demo included: a ring-fenced account, index
-  instruments only, at most 1x notional, a guaranteed stop on every position with at most 2%
+  tested before any margin or short position, demo included: a ring-fenced account, broad
+  indices and major FX pairs only, at most 1x notional, a guaranteed stop on every position with at most 2%
   worst-case loss per trade, flat every night with a watchdog job, a kill switch that flattens,
   and chaos tests.
 - Then scheduled triggers at the specs' fixed times (two a day for Spec C, three for Spec D)
@@ -212,6 +212,13 @@ ceilings beyond what an accepted ADR-0023 adds; ML; running two strategies live 
   new runner.]
 - IG's minimum guaranteed-stop distances for the US 500 and EUR/USD spread bets. [Check on
   the demo in step 7; ADR-0023's sizing rule adapts.]
+- ADR-0023 rule 5 closes positions by 15:58 New York time, but Specs C and D exit at 16:00.
+  The specs are frozen, so paper trading couldn't match them as written. [Before ADR-0023 is
+  accepted, amend rule 5 to "close at the spec's exit time, no later than 16:00 New York",
+  keeping the 16:05 watchdog; the research runs use the specs' 16:00 as written.]
+- Spec D's live-capital note (£0.50 a point, "about €5,000, roughly £4,300") understates the
+  GBP notional of a GBP-per-point bet: about £5,750 at EUR/USD 1.15. Research is unaffected.
+  [Confirm against IG in step 7 and correct ADR-0023's figure then; Spec D stays frozen.]
 
 ## Progress log
 - 2026-12-04: plan, specs A–D and ADRs 0021–0023 written in the planning chat and committed
