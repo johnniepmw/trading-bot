@@ -438,3 +438,14 @@ def test_the_same_data_always_hashes_the_same(tmp_path: Path) -> None:
     assert {k: v["sha256"] for k, v in first["files"].items()} == {
         k: v["sha256"] for k, v in second["files"].items()
     }
+
+
+def test_no_terminal_for_the_prompt_fails_cleanly(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def no_terminal(_label: str) -> str:
+        raise EOFError
+
+    monkeypatch.setattr(ex.getpass, "getpass", no_terminal)
+    assert ex.main(["--check"], opener=fake(), environ={}) == 1
+    assert "export failed" in capsys.readouterr().err

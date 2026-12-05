@@ -418,7 +418,7 @@ def main(
         if args.out.resolve().is_relative_to(ROOT):
             raise ExportError(f"--out {args.out} is inside the repository: use a folder outside it")
         manifest = export(args.out, headers, opener, today, accept_problems=args.accept_problems)
-    except (ExportError, OSError) as error:
+    except (ExportError, OSError, EOFError) as error:  # EOFError: no terminal for the key prompt
         print(f"export failed: {error}", file=sys.stderr)
         return 1
     print(f"wrote {len(manifest['files'])} files to {args.out}")
