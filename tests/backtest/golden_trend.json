@@ -1,0 +1,72 @@
+{
+  "base": {
+    "decisions": "23",
+    "fills": "23",
+    "final_equity": "1015.28359330480745",
+    "last_day": "2020-11-13",
+    "sha256": "c52f0169401df75143368aaea7c7d1b4dca44fd98d28f488d1569e70087ffd71"
+  },
+  "cost2x": {
+    "decisions": "25",
+    "fills": "25",
+    "final_equity": "1012.0633363014981",
+    "last_day": "2020-11-13",
+    "sha256": "bc593f59f3b648850bca3107ef432fa55c4ebf0423aba1d00dca69c0d7223e02"
+  },
+  "gappy": {
+    "decisions": "28",
+    "fills": "28",
+    "final_equity": "1118.12532672714010",
+    "last_day": "2021-06-11",
+    "sha256": "e66775a6d9d76ddb75dc16395987cc23af5389057ea9e42b9730bc05558572b7"
+  },
+  "gappy-quarterly-2x": {
+    "decisions": "17",
+    "fills": "17",
+    "final_equity": "1107.3303501645851",
+    "last_day": "2021-06-11",
+    "sha256": "ce6660027aa5e3b5cf3f8fa0016ea22192446774a50b5ee679e588d7295b84d0"
+  },
+  "quarterly": {
+    "decisions": "14",
+    "fills": "14",
+    "final_equity": "1128.60597561803420",
+    "last_day": "2020-11-13",
+    "sha256": "32ffba01b20dda9f1c120dc112d4a62c0cecff347995ad407cac26058fbaa837"
+  },
+  "sma150": {
+    "decisions": "34",
+    "fills": "34",
+    "final_equity": "1015.96646330216340",
+    "last_day": "2020-11-13",
+    "sha256": "6dc3a4f9128242f629f728f49494d3858ea29fb327d37d54fca1968f8c71ff00"
+  },
+  "sma270": {
+    "decisions": "21",
+    "fills": "21",
+    "final_equity": "1062.32488044324555",
+    "last_day": "2020-11-13",
+    "sha256": "d9d0f1770b613c95f2a18e9873e900803673cfd73941cefdd15fc57babf0fd70"
+  },
+  "small-cash": {
+    "decisions": "23",
+    "fills": "23",
+    "final_equity": "253.82080574817560",
+    "last_day": "2020-11-13",
+    "sha256": "03826389111b20aa28e314606ac931facac168cc5ea5b810dc218f3dfad8c8d8"
+  },
+  "vol12": {
+    "decisions": "23",
+    "fills": "23",
+    "final_equity": "1015.28359330480745",
+    "last_day": "2020-11-13",
+    "sha256": "c52f0169401df75143368aaea7c7d1b4dca44fd98d28f488d1569e70087ffd71"
+  },
+  "vol8": {
+    "decisions": "22",
+    "fills": "22",
+    "final_equity": "1015.61886396396105",
+    "last_day": "2020-11-13",
+    "sha256": "a97cde8381c621024fede23ea1de2b0ec86057589fdf89e623b1f7a9fd570948"
+  }
+}
