@@ -9,7 +9,7 @@ import sys
 import urllib.error
 import urllib.parse
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import ModuleType
 
@@ -1155,3 +1155,59 @@ def test_a_bad_eodhd_open_on_a_day_the_close_also_jumped_is_a_problem(
         ex.ExportError, match=r"open far from close, and the close is \+50% on the day before"
     ):
         ex.export([FUND], date(2023, 1, 1), tmp_path / "out", opener(pages_), TODAY, eodhd_key=KEY)
+
+
+@pytest.mark.parametrize(("eodhd_first_days_ago", "free"), [(400, True), (401, False)])
+def test_a_late_eodhd_start_reads_as_a_free_plan_only_within_400_days_of_today(
+    eodhd_first_days_ago: int, free: bool
+) -> None:
+    today = DAYS[0] + timedelta(days=eodhd_first_days_ago)
+    used, yahoo_ = (
+        ex.Series("AAA.LSE", "GBP", BARS),
+        ex.Series("AAA.L", "GBP", [ex.Bar(date(2022, 10, 3), 99.0, 99.0), *BARS]),
+    )
+    assert ex._free_plan(used, yahoo_, today) is free
+
+
+@pytest.mark.parametrize(("late_days", "problem"), [(366, False), (367, True)])
+def test_a_paid_series_over_a_year_late_is_a_problem(late_days: int, problem: bool) -> None:
+    yahoo_first = DAYS[0] - timedelta(days=late_days)
+    assert bool(start_problems(yahoo_first, today=date(2026, 12, 5))) is problem
+
+
+def test_a_series_over_a_year_late_stops_the_export_before_any_further_eodhd_call(tmp_path: Path) -> None:
+    second = ex.Fund("BBB", "research", ex.Source("BBB.L", "BBB.LSE", distributing=False), [])
+    p = {
+        "AAA.L": yahoo([date(2021, 6, 1), *DAYS], [99.0, *CLOSES]),
+        "AAA.LSE": eodhd(DAYS, CLOSES),
+        "BBB.L": yahoo(DAYS, CLOSES),
+        "BBB.LSE": eodhd(DAYS, CLOSES),
+    }
+    fetched: list[str] = []
+    with pytest.raises(ex.ExportError, match=r"over a year of history missing\), so the export stopped"):
+        ex.export(
+            [FUND, second],
+            date(2023, 1, 1),
+            tmp_path / "e",
+            opener(p, fetched),
+            date(2026, 12, 5),
+            eodhd_key=KEY,
+        )
+    assert [u for u in fetched if "BBB.LSE" in u] == []
+
+
+def test_a_proxy_is_spliced_at_a_late_primarys_first_eodhd_day(tmp_path: Path) -> None:
+    # VJPN: EODHD from 2013-06-24, a month after Yahoo; EWJ covers the month
+    old = ex.Source("OLD.L", "OLD.LSE", distributing=False)
+    fund = ex.Fund("AAA", "research", SRC, [old])
+    early = [date(2022, 11, 25), date(2022, 11, 28)]
+    p = {
+        "AAA.L": yahoo([early[0], *DAYS], [99.0, *CLOSES]),
+        "AAA.LSE": eodhd(DAYS, CLOSES),
+        "OLD.L": yahoo([*early, *DAYS], [49.0, 49.5, *[c / 2 for c in CLOSES]]),
+        "OLD.LSE": eodhd([*early, *DAYS], [49.0, 49.5, *[c / 2 for c in CLOSES]]),
+    }
+    manifest = ex.export([fund], date(2023, 1, 1), tmp_path / "e", opener(p), TODAY, eodhd_key=KEY)
+    assert manifest["problems"] == []
+    assert manifest["funds"]["AAA"]["splices"][0]["until"] == DAYS[0].isoformat()
+    assert manifest["funds"]["AAA"]["first"] == early[0].isoformat()

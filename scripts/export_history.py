@@ -654,10 +654,12 @@ def _export_fund(  # noqa: PLR0913, PLR0917 - the export's inputs
             s = fetch_eodhd(source.eodhd, eodhd_key, opener, today, yahoo.currency)
             check, found = _cross_check(s, yahoo, today)
             problems += found
-            if _free_plan(s, yahoo, today) and not accept_problems:
-                raise ExportError(  # a free-plan key: stop before spending more of prod's daily calls
-                    f"{s.symbol}: EODHD starts {s.bars[0].day}, Yahoo {yahoo.bars[0].day}; a free-plan key"
-                    " returns only a year, so the export stopped before any further EODHD call"
+            late = (s.bars[0].day - yahoo.bars[0].day).days > MAX_LATE_START_DAYS
+            if (_free_plan(s, yahoo, today) or late) and not accept_problems:  # stop: don't spend calls
+                why = "a free-plan key returns only a year" if not late else "over a year of history missing"
+                raise ExportError(  # stop before spending more of prod's daily calls on a lapsed key
+                    f"{s.symbol}: EODHD starts {s.bars[0].day}, Yahoo {yahoo.bars[0].day} ({why}),"
+                    " so the export stopped before any further EODHD call"
                 )
         if (problem := yield_problem(source, s)) is not None:
             problems.append(problem)
@@ -731,7 +733,8 @@ def export(  # noqa: PLR0913 - the export's inputs
             "cross_check": (
                 "each series with an EODHD symbol uses EODHD's adjusted prices, checked against"
                 " Yahoo's over their common days (see each source's used and cross_check); EODHD"
-                " years before Yahoo's first day (eodhd_from, yahoo_from) are unchecked; a series"
+                " years before Yahoo's first day (eodhd_from, yahoo_from) are unchecked, and a series"
+                " starting up to a year after Yahoo's drops those days (its proxy covers them, if any); a series"
                 " without one (the Vanguard fund under VAGP) is Yahoo's alone, unchecked; USD"
                 " proxies are converted at the Bank of England's GBP/USD rate (series/GBPUSD.csv)"
             ),
