@@ -4,8 +4,9 @@
 
 # Verified 2026-11-23. Currencies: EODHD's prices (scripts/eodhd_check.py, 2026-11-22: IGLT and
 # INXG in pounds) and Trading 212's instrument list agree with every fund below. Quantity
-# step: Trading 212 refuses more than 3 decimal places (scripts/t212_record.py: 0.12345 and
-# 0.1234 refused as quantity-precision-mismatch, 0.123 filled). Prod refuses to trade while
+# steps differ by fund (scripts/t212_record.py --order: SGLN 2026-11-23, the rest 2026-12-04):
+# IGLT refuses 3 decimals (0.12 filled), VWRP takes 4, the others take 3. A finer quantity is
+# refused as quantity-precision-mismatch (incident 2026-12-02). Prod refuses to trade while
 # this is false. Staging runs on fakes and doesn't care.
 instruments_verified = true
 
@@ -50,7 +51,7 @@ quantity_step = "0.001"
 [[instrument]]
 ticker = "IGLT"
 currency = "GBP"
-quantity_step = "0.001"
+quantity_step = "0.01"
 
 [[instrument]]
 ticker = "VAGP"

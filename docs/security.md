@@ -51,7 +51,11 @@
 - No untrusted input interpolated into `run:` scripts. Pass `${{ github.event.* }}`
   values through `env:` and quote them.
 - `pull_request_target` and `issue_comment` workflows (risk-gate) only run code from the
-  default branch and never check out PR code.
+  default branch and never check out PR code. Since 2 Dec 2026 GitHub blocks
+  `pull_request_target` in public repos unless an Actions event policy allows it; the
+  owner added one on 5 Dec 2026 (Settings → Actions → Policies, "Restrict events" with
+  every event still allowed). A risk-gate run that ends in `startup_failure` with no
+  jobs means that policy is missing or no longer allows `pull_request_target`.
 - risk-gate counts an `/approve-risk <sha>` only when the SHA is the full 40-character
   head SHA (a 7-character prefix can be brute-forced onto a new commit), in an unedited
   comment by the approver that was not posted through a GitHub App

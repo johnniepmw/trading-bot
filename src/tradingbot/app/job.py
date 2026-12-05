@@ -239,7 +239,7 @@ class Job:
         Setup builds its fake account itself (`_setup_locked`)."""
         if self.wiring.app_env == "prod":
             client = Trading212Client(broker_transport(), read_credentials())
-            return Trading212Broker(client, frozenset(self.config.universe), self.clock)
+            return Trading212Broker(client, self.config.universe, self.clock)
         account = self.fake_account()
         fake = account.load()
         fake.after_place = lambda: account.save(fake)

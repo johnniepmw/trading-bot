@@ -28,7 +28,7 @@ touches the live account (ADR-0009).
 | # | Test | Steps | Expected |
 |---|---|---|---|
 | A1 | Adapter contract | Agent: the Trading 212 adapter passes the fake broker's contract tests on recorded demo responses (step 4) | Green in CI |
-| A2 | Units and steps verified | Agent: compare `bot.toml` with the API check's instrument data; set `instruments_verified = true` (PR, owner approval) | Every fund's currency and quantity step match |
+| A2 | Units and steps verified | Agent: compare `bot.toml` with the API check's instrument data; set `instruments_verified = true` (PR, owner approval). The quantity step is measured on **every** fund with `scripts/t212_record.py --order` (2026-12-04: one fund's step was assumed for all, see the 2026-12-02 postmortem) | Every fund's currency and quantity step match |
 | A3 | Demo key stored | Owner: `make secret-set NAME=t212-demo-key ENV=prod` (after its infra PR) | Prod's apply passes |
 | A4 | Prod deploys on | Owner: decide the dry-run exit-code question (Phase 2 Decisions), then set `DEPLOY_PROD=true`; agent: run `deploy` | `production` job green: window, image, `run --dry-run` against prod |
 | A5 | Prod ledger setup | Owner: check equity in the demo app, then `gcloud run jobs execute trading-bot-prod --region europe-west2 --args=setup,--equity,<GBP> --wait` | "setup completed"; a second setup is refused |
@@ -107,4 +107,6 @@ each. You see an alert email for every adjustment.
 | 2026-11-29 | D6 | `ops rollback` prod (run 46252124806), then `deploy` from main (run 46252277624) | **fail, found a bug**: the job went to a week-old image (smoke passed), the dashboard couldn't start on it and kept its revision; the redeploy restored both. The rollback tag had never moved since the first deploy (postmortem 2026-11-29). Fixed in the PR with the postmortem; D6 runs again after it deploys |
 | 2026-11-29 | B2 | `run` on Sunday (execution trading-bot-prod-d4v86) | pass: "not a trading day: nothing to do", exit 0, no WARNING or ERROR |
 | 2026-11-29 | D6 | after #83: `ops rollback` prod (run 46254139436), then `deploy` from main (run 46254249228) | pass: rollback used `previous-prod-20261129104809`, exactly the image before #83's deploy; smoke passed; the dashboard followed and stayed behind IAP; the redeploy returned job and dashboard to the current image |
+| 2026-12-01 to 12-04 | B3 | scheduled runs from 1 Dec (e.g. trading-bot-prod-f4nbc, 2 Dec) | **fail**: Trading 212 refused an IGLT buy as quantity-precision-mismatch (IGLT takes 2 decimals); nothing placed; each run stopped with an alert. Fixed in the PR with postmortem 2026-12-02; B3 and B4 to be re-run on the first run after its deploy |
+| 2026-12-04 | A2 (again) | owner's `t212_record.py --order` on the six unmeasured funds | pass after the fix: IGLT 0.01; VWRP takes 0.0001 (0.001 configured); VUKE, EMIM, VAGP, INXG 0.001 |
 | | | | |
