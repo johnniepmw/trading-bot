@@ -1,8 +1,8 @@
 # Experiment platform step 0: the data exports
 
-- **Status**: active
+- **Status**: blocked (owner decision: /approve-risk on #98)
 - **Parent**: [experiment platform plan](2026-12-04-experiment-platform.md), Order of work step 0
-- **Branch / PR**: ccr-682bed51-r0dw2c / one PR
+- **Branch / PR**: ccr-682bed51-r0dw2c / #98
 - **Risk class**: high (`scripts/**`, `research/universe.toml`, `tests/scripts/**`)
 - **Started**: 2026-12-05
 
