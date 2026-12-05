@@ -8,6 +8,7 @@ import math
 import sys
 import urllib.error
 import urllib.parse
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 from pathlib import Path
 from types import ModuleType
@@ -255,7 +256,15 @@ def test_a_proxy_is_spliced_under_the_fund_scaled_at_the_first_common_day() -> N
     proxy = series([(DAYS[0], 900.0), (DAYS[1], 1000.0)], currency="GBX", symbol="OLD.L")
     bars, splices = ex.splice(primary, [proxy])
     assert [b.close for b in bars] == pytest.approx([18.0, 20.0, 21.0])  # 1000p = £10, scaled x2
-    assert splices == [{"proxy": "OLD.L", "until": "2022-12-30", "ratio": "2.000000"}]
+    assert splices == [
+        {
+            "proxy": "OLD.L",
+            "currency": "GBX",
+            "until": "2022-12-30",
+            "scaled_on": "2022-12-30",
+            "ratio": "2.000000",
+        }
+    ]
 
 
 def test_two_proxies_splice_newest_first_and_pounds_convert_to_pence() -> None:
@@ -559,7 +568,7 @@ def test_the_key_typed_at_the_prompt_reaches_eodhd(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(ex.getpass, "getpass", lambda _prompt: f" {KEY}\n")
     monkeypatch.setattr(ex, "load_universe", lambda: ([FUND], date(2023, 1, 1)))
     fetched: list[str] = []
-    assert ex.main(["--out", str(tmp_path / "export")], opener=opener(pages(), fetched)) == 0
+    assert ex.main(["--out", str(tmp_path / "export")], opener=boe_opener(series_pages(), fetched)) == 0
     eodhd_urls = [u for u in fetched if "eodhd.com" in u]
     assert [urllib.parse.parse_qs(urllib.parse.urlparse(u).query)["api_token"] for u in eodhd_urls] == [[KEY]]
 
@@ -642,3 +651,345 @@ def test_a_bad_timestamp_is_an_export_error() -> None:
     body["chart"]["result"][0]["timestamp"] = ["soon"]
     with pytest.raises(ex.ExportError):
         ex.fetch_yahoo("AAA.L", opener({"AAA.L": json.dumps(body).encode()}), TODAY)
+
+
+# --- step 0 of the experiment platform: catalogue, USD proxies, GBP/USD and Bank Rate ------
+SPEC_A_BUCKETS = [
+    "VUSA",
+    "EQQQ",
+    "VERX",
+    "VUKE",
+    "VMID",
+    "VJPN",
+    "VAPX",
+    "EMIM",
+    "IWDP",
+    "IGLT",
+    "INXG",
+    "SLXX",
+    "VAGP",
+    "SGLN",
+    "CMOD",
+]
+
+
+def test_the_catalogue_holds_every_spec_a_bucket_and_spec_bs_sleeve() -> None:
+    tickers = {f.ticker for f in ex.load_universe()[0] if f.role in {"trade", "research"}}
+    assert set(SPEC_A_BUCKETS) <= tickers and {"VUSA", "VERX", "VUKE", "EMIM"} <= tickers
+
+
+def test_research_funds_never_join_the_traded_seven() -> None:
+    roles = {f.ticker: f.role for f in ex.load_universe()[0]}
+    assert {t for t in SPEC_A_BUCKETS if roles[t] == "trade"} == {
+        "VUKE",
+        "EMIM",
+        "IGLT",
+        "INXG",
+        "VAGP",
+        "SGLN",
+    }
+
+
+def test_the_old_runner_still_sees_exactly_the_seven_traded_funds() -> None:
+    from research.run_backtest import read_universe  # noqa: PLC0415 - the trial 1 and 2 runner
+
+    _, roles = read_universe()
+    assert sorted(t for t, r in roles.items() if r == "trade") == [
+        "EMIM",
+        "IGLT",
+        "INXG",
+        "SGLN",
+        "VAGP",
+        "VUKE",
+        "VWRP",
+    ]
+
+
+def test_no_candidate_is_a_chosen_proxy_yet() -> None:
+    chosen = {p.yahoo for f in ex.load_universe()[0] for p in f.proxies}
+    assert chosen == {"VWRL.L", "0P0000KM24.L"}  # the owner picks the rest from --list first dates
+
+
+def test_us_symbols_are_bare_on_yahoo_and_dot_us_on_eodhd() -> None:
+    us = [c for f in ex.load_universe()[0] for c in f.candidates if c.eodhd and c.eodhd.endswith(".US")]
+    assert us and all(c.eodhd == f"{c.yahoo}.US" for c in us)
+
+
+def universe_file(tmp_path: Path, distributing: str) -> Path:
+    path = tmp_path / "u.toml"
+    path.write_text(
+        'hold_out_start = "2023-01-01"\n[[fund]]\nticker = "AAA"\nrole = "research"\nyahoo = "AAA.L"\n'
+        f"distributing = {distributing}\nproxies = []\n"
+        'candidates = [{ yahoo = "SPY", eodhd = "SPY.US", distributing = "irregular" }]\n'
+    )
+    return path
+
+
+def test_a_research_fund_with_candidates_loads(tmp_path: Path) -> None:
+    (fund,), _ = ex.load_universe(universe_file(tmp_path, "true"))
+    assert (fund.role, fund.candidates) == ("research", [ex.Source("SPY", "SPY.US", "irregular")])
+
+
+def test_an_unknown_distributing_value_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(ex.ExportError, match="distributing"):
+        ex.load_universe(universe_file(tmp_path, '"sometimes"'))
+
+
+def test_candidates_are_never_fetched_by_the_export(tmp_path: Path) -> None:
+    fund = ex.Fund("AAA", "research", SRC, [], [ex.Source("CAND.L", "CAND.LSE", distributing=False)])
+    fetched: list[str] = []
+    ex.export([fund], date(2023, 1, 1), tmp_path / "export", opener(pages(), fetched), TODAY, eodhd_key=KEY)
+    assert [u for u in fetched if "CAND" in u] == []
+
+
+def test_list_mode_tags_own_proxy_and_candidate_lines() -> None:
+    fund = ex.Fund("AAA", "research", SRC, [], [ex.Source("CAND.L", None, distributing=False)])
+    lines = ex.list_symbols(
+        [fund], opener({"AAA.L": yahoo(DAYS[:2], [1.0, 2.0]), "CAND.L": yahoo(DAYS[:2], [1.0, 2.0])}), TODAY
+    )
+    assert [line.split()[1] for line in lines] == ["own/research", "candidate"]
+
+
+def test_an_irregular_payer_skips_the_yearly_check() -> None:
+    s = ex.Series("QQQ", "USD", [], yield_=0.005, yearly={2001: 0.0, 2010: 0.01})
+    assert ex.yield_problem(ex.Source("QQQ", "QQQ.US", "irregular"), s) is None
+
+
+def test_an_irregular_payer_still_has_its_overall_yield_capped() -> None:
+    s = ex.Series("QQQ", "USD", [], yield_=0.2)
+    assert "irregular" in (ex.yield_problem(ex.Source("QQQ", "QQQ.US", "irregular"), s) or "")
+
+
+FX = {date(2022, 12, 29): 1.25, date(2022, 12, 30): 1.20}  # US dollars per pound
+
+
+def test_a_usd_proxy_is_converted_to_pence_at_that_days_rate() -> None:
+    primary = series([(DAYS[1], 1000.0), (DAYS[3], 1010.0)], currency="GBX", symbol="NEW.L")
+    proxy = series([(DAYS[0], 25.0), (DAYS[1], 24.0)], currency="USD", symbol="SPY")
+    bars, splices = ex.splice(primary, [proxy], FX)
+    # $25 / 1.25 = £20 = 2000p; $24 / 1.20 = 2000p, scaled to 1000p: x0.5
+    assert [b.close for b in bars] == pytest.approx([1000.0, 1000.0, 1010.0])
+    assert splices[0]["currency"] == "USD" and splices[0]["ratio"] == "0.500000"
+
+
+def test_a_day_without_a_bank_of_england_rate_uses_the_latest_earlier_one() -> None:
+    proxy = series([(DAYS[3], 12.0)], currency="USD", symbol="SPY")  # 2023-01-03: last rate 1.20
+    assert ex._in_currency(proxy, "GBP", FX)[0].close == pytest.approx(10.0)
+
+
+def test_a_usd_proxy_before_the_first_rate_is_an_error() -> None:
+    proxy = series([(date(2022, 1, 4), 12.0)], currency="USD", symbol="SPY")
+    with pytest.raises(ex.ExportError, match="no GBP/USD rate"):
+        ex._in_currency(proxy, "GBP", FX)
+
+
+def test_a_usd_proxy_without_a_gbp_usd_series_is_an_error() -> None:
+    with pytest.raises(ex.ExportError, match="no GBP/USD series"):
+        ex.splice(series([(DAYS[1], 10.0)]), [series([(DAYS[0], 9.0), (DAYS[1], 9.0)], currency="USD")])
+
+
+def test_a_us_proxy_is_scaled_on_the_first_day_both_trade_when_the_first_london_day_is_a_us_holiday() -> None:
+    primary = series([(DAYS[1], 20.0), (DAYS[3], 22.0)], symbol="NEW.L")  # 30 Dec, 3 Jan
+    proxy = series([(DAYS[0], 10.0), (DAYS[3], 11.0)], symbol="OLD.L")  # no bar on 30 Dec
+    bars, splices = ex.splice(primary, [proxy])
+    assert [(b.day, b.close) for b in bars] == [(DAYS[0], 20.0), (DAYS[1], 20.0), (DAYS[3], 22.0)]
+    assert (splices[0]["until"], splices[0]["scaled_on"]) == ("2022-12-30", "2023-01-03")
+
+
+def test_a_proxy_whose_first_common_day_is_over_a_week_late_is_an_error() -> None:
+    primary = series([(date(2023, 1, 3), 20.0), (date(2023, 1, 11), 21.0)])
+    proxy = series([(date(2023, 1, 2), 9.0), (date(2023, 1, 11), 10.0)])
+    with pytest.raises(ex.ExportError, match="no bar on 2023-01-03 or the 7 days"):
+        ex.splice(primary, [proxy])
+
+
+def boe(code: str, rows: list[tuple[str, float]]) -> bytes:
+    return ("\ufeffDATE," + code + "\r\n" + "".join(f"{d},{v}\r\n" for d, v in rows)).encode()
+
+
+GBPUSD = ex.RateSeries("GBPUSD", "XUDLUSS", "USD per GBP", (0.5, 3.5), "GBPUSD=X")
+BANKRATE = ex.RateSeries("BANKRATE", "IUDBEDR", "percent", (0.0, 20.0), None)
+FX_ROWS = [("29 Dec 2022", 1.2), ("30 Dec 2022", 1.21), ("03 Jan 2023", 1.2), ("04 Jan 2023", 1.19)]
+
+
+def boe_opener(pages_: dict[str, bytes], fetched: list[str] | None = None):  # type: ignore[no-untyped-def]
+    """Yahoo and EODHD by the URL's last path part; the Bank of England by its series code."""
+    plain: Callable[[str], bytes] = opener(pages_, fetched)
+
+    def fetch(url: str) -> bytes:
+        query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+        if "SeriesCodes" in query:
+            if fetched is not None:
+                fetched.append(url)
+            code = query["SeriesCodes"][0]
+            if code in pages_:
+                return pages_[code]
+            raise ex.ExportError(f"unexpected series {code}")
+        return plain(url)
+
+    return fetch
+
+
+def test_bank_of_england_csv_is_parsed_and_todays_value_dropped() -> None:
+    body = boe("XUDLUSS", [*FX_ROWS, ("01 Jun 2024", 1.3)])
+    values = ex.fetch_boe(GBPUSD, boe_opener({"XUDLUSS": body}), TODAY)
+    assert values == {
+        date(2022, 12, 29): 1.2,
+        date(2022, 12, 30): 1.21,
+        date(2023, 1, 3): 1.2,
+        date(2023, 1, 4): 1.19,
+    }
+
+
+def test_the_bank_of_england_url_asks_for_the_series_since_1975_without_a_key() -> None:
+    fetched: list[str] = []
+    ex.fetch_boe(BANKRATE, boe_opener({"IUDBEDR": boe("IUDBEDR", [("02 Jan 1975", 11.5)])}, fetched), TODAY)
+    assert fetched == [
+        "https://www.bankofengland.co.uk/boeapps/database/_iadb-fromshowcolumns.asp?csv.x=yes"
+        "&Datefrom=01/Jan/1975&Dateto=now&SeriesCodes=IUDBEDR&CSVF=TN&UsingCodes=Y&VPD=Y&VFD=N"
+    ]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [b"<html>error</html>", b"DATE,OTHER\n02 Jan 1975,1.0\n", b"DATE,IUDBEDR\n1975-01-02,x\n", b"\xff\xfe"],
+)
+def test_an_unexpected_bank_of_england_response_is_an_export_error(body: bytes) -> None:
+    with pytest.raises(ex.ExportError, match="unexpected Bank of England response"):
+        ex.fetch_boe(BANKRATE, boe_opener({"IUDBEDR": body}), TODAY)
+
+
+@pytest.mark.parametrize("value", [-0.5, 25.0, float("nan")])
+def test_a_bank_rate_outside_its_bounds_is_refused(value: float) -> None:
+    with pytest.raises(ex.ExportError, match="outside"):
+        ex.fetch_boe(BANKRATE, boe_opener({"IUDBEDR": boe("IUDBEDR", [("02 Jan 1975", value)])}), TODAY)
+
+
+def test_an_empty_bank_of_england_series_is_refused() -> None:
+    with pytest.raises(ex.ExportError, match="no values"):
+        ex.fetch_boe(BANKRATE, boe_opener({"IUDBEDR": boe("IUDBEDR", [("01 Jun 2024", 4.0)])}), TODAY)
+
+
+def series_pages(yahoo_fx: list[float] | None = None) -> dict[str, bytes]:
+    fx_days = [date(2022, 12, 29), date(2022, 12, 30), date(2023, 1, 3), date(2023, 1, 4)]
+    return pages() | {
+        "XUDLUSS": boe("XUDLUSS", FX_ROWS),
+        "IUDBEDR": boe("IUDBEDR", [("29 Dec 2022", 3.5), ("03 Jan 2023", 3.5)]),
+        "GBPUSD=X": yahoo(fx_days, yahoo_fx or [1.2, 1.21, 1.2, 1.19], currency="USD"),
+    }
+
+
+def test_the_export_writes_gbp_usd_and_bank_rate_split_at_the_hold_out(tmp_path: Path) -> None:
+    out = tmp_path / "export"
+    manifest = ex.export(
+        [FUND],
+        date(2023, 1, 1),
+        out,
+        boe_opener(series_pages()),
+        TODAY,
+        eodhd_key=KEY,
+        series=(GBPUSD, BANKRATE),
+    )
+    assert (out / "dev" / "series" / "BANKRATE.csv").read_text().splitlines() == [
+        "date,value",
+        "2022-12-29,3.500000",
+    ]
+    assert (out / "holdout" / "series" / "GBPUSD.csv").read_text().splitlines()[1:] == [
+        "2023-01-03,1.200000",
+        "2023-01-04,1.190000",
+    ]
+    assert (manifest["series"]["GBPUSD"]["cross_check"], manifest["series"]["BANKRATE"]["cross_check"]) == (
+        "Yahoo GBPUSD=X",
+        "none (the official source)",
+    )
+
+
+def test_series_files_stay_out_of_the_old_runners_dev_glob(tmp_path: Path) -> None:
+    out = tmp_path / "export"
+    ex.export(
+        [FUND],
+        date(2023, 1, 1),
+        out,
+        boe_opener(series_pages()),
+        TODAY,
+        eodhd_key=KEY,
+        series=(GBPUSD, BANKRATE),
+    )
+    assert sorted(p.name for p in (out / "dev").glob("*.csv")) == ["AAA.csv"]
+
+
+def test_gbp_usd_disagreeing_with_yahoo_refuses_the_export(tmp_path: Path) -> None:
+    with pytest.raises(ex.ExportError, match="XUDLUSS"):
+        ex.export(
+            [FUND],
+            date(2023, 1, 1),
+            tmp_path / "e",
+            boe_opener(series_pages([1.2, 1.5, 1.2, 1.19])),
+            TODAY,
+            eodhd_key=KEY,
+            series=(GBPUSD,),
+        )
+
+
+def test_gbp_usd_at_a_different_level_from_yahoo_is_a_problem(tmp_path: Path) -> None:
+    manifest = ex.export(
+        [FUND],
+        date(2023, 1, 1),
+        tmp_path / "e",
+        boe_opener(series_pages([1.32, 1.331, 1.32, 1.309])),
+        TODAY,
+        eodhd_key=KEY,
+        series=(GBPUSD,),
+        accept_problems=True,
+    )
+    assert any("from Yahoo's" in p for p in manifest["problems"])
+
+
+def test_the_export_converts_a_usd_proxy_with_the_exported_rate(tmp_path: Path) -> None:
+    fund = ex.Fund("AAA", "research", SRC, [ex.Source("SPY", "SPY.US", distributing=False)])
+    usd = [24.0, 24.2, 24.0, 23.8, 24.4]  # $24.0 / 1.2 on 29 Dec = £20
+    p = series_pages() | {
+        "SPY": yahoo([date(2022, 12, 28), *DAYS[:2], *DAYS[3:]], usd, currency="USD"),
+        "SPY.US": eodhd([date(2022, 12, 28), *DAYS[:2], *DAYS[3:]], usd),
+    }
+    p["XUDLUSS"] = boe("XUDLUSS", [("28 Dec 2022", 1.2), *FX_ROWS])
+    manifest = ex.export(
+        [fund], date(2023, 1, 1), tmp_path / "e", boe_opener(p), TODAY, eodhd_key=KEY, series=(GBPUSD,)
+    )
+    assert (
+        manifest["funds"]["AAA"]["splices"][0]["currency"] == "USD"
+        and manifest["funds"]["AAA"]["first"] == "2022-12-28"
+    )
+
+
+def test_list_mode_shows_the_bank_of_england_series_ranges() -> None:
+    lines = ex.list_symbols(
+        [],
+        boe_opener({"IUDBEDR": boe("IUDBEDR", [("02 Jan 1975", 11.5), ("04 Jan 2023", 3.5)])}),
+        TODAY,
+        (BANKRATE, GBPUSD),
+    )
+    assert lines[0].split()[:5] == ["BANKRATE", "BoE", "IUDBEDR", "1975-01-02", ".."] and "FAILED" in lines[1]
+
+
+def test_the_bank_of_england_host_is_allowed() -> None:
+    ex.check_url("https://www.bankofengland.co.uk/boeapps/database/x")
+
+
+def test_a_free_plan_key_stops_the_export_before_any_further_eodhd_call(tmp_path: Path) -> None:
+    second = ex.Fund("BBB", "research", ex.Source("BBB.L", "BBB.LSE", distributing=False), [])
+    p = {"AAA.L": yahoo(DAYS, CLOSES), "AAA.LSE": eodhd(DAYS[3:], CLOSES[3:])} | {
+        "BBB.L": yahoo(DAYS, CLOSES),
+        "BBB.LSE": eodhd(DAYS, CLOSES),
+    }
+    p["AAA.L"] = yahoo([date(2022, 10, 3), *DAYS], [99.0, *CLOSES])  # Yahoo three months earlier
+    fetched: list[str] = []
+    with pytest.raises(ex.ExportError, match="stopped before any further EODHD call"):
+        ex.export([FUND, second], date(2023, 1, 1), tmp_path / "e", opener(p, fetched), TODAY, eodhd_key=KEY)
+    assert [u for u in fetched if "BBB.LSE" in u] == []
+
+
+def test_a_trade_line_priced_in_dollars_is_a_problem(tmp_path: Path) -> None:
+    p = {"AAA.L": yahoo(DAYS, CLOSES, currency="USD"), "AAA.LSE": eodhd(DAYS, CLOSES)}
+    with pytest.raises(ex.ExportError, match="priced in USD, not pounds or pence"):
+        ex.export([FUND], date(2023, 1, 1), tmp_path / "e", opener(p), TODAY, eodhd_key=KEY)

@@ -25,19 +25,34 @@ The export:
   a level gap or EODHD history starting well after Yahoo's (a free-plan key returns only a
   year) refuses the export (--accept-problems overrides; the manifest records it). The
   series with no EODHD symbol is Yahoo's alone, and the manifest says so. It needs the paid
-  plan; one EODHD call per series (9). After the paid month, don't run it: a free-plan key
-  spends 9 of the 20 daily calls prod shares before the export refuses its short history;
+  plan; one EODHD call per series (18 with no research proxies chosen, about 35 with them).
+  After the paid month, don't run it. A free-plan key is recognised on the first series (its
+  history starts a year ago, well after Yahoo's) and the export stops there, before spending
+  more of the 20 daily calls prod shares; run it after a completed 07:15 prod run and never on
+  a month end's action day (ADR-0018);
 - writes the development and hold-out periods to separate folders with a manifest (sources,
   splices, checks, SHA-256 hashes), building it in a temporary folder that only becomes the
   output folder when everything succeeded. Nothing outside it is touched. (If the process
   is killed mid-run, a hidden `.history-export-*` folder may remain beside the output:
   delete it; it may hold hold-out data.)
 Only the final step-8 run is given the hold-out folder (docs/strategies/trend-long-or-cash.md).
+
+Since the experiment platform's step 0 (docs/exec-plans/active/2026-12-04-experiment-platform.md):
+- the universe is a catalogue: `research` funds (Specs A and B) are exported beside the traded
+  ones, and each fund may list `candidates`, symbols `--list` shows so the owner can choose
+  proxies from first dates only; the export never fetches a candidate;
+- a proxy may be priced in US dollars: it is converted to the fund's currency at the Bank of
+  England's daily GBP/USD spot rate (series XUDLUSS, the latest rate on or before the day),
+  then spliced at the first day both have, on or up to 7 days after the fund's first day;
+- two daily series go to `dev/series/` and `holdout/series/`: GBP/USD (XUDLUSS, checked against
+  Yahoo's GBPUSD=X on daily returns and the last common level) and Bank Rate (IUDBEDR, the
+  official source, range-checked only). One Bank of England call each, no key.
 """
 
 from __future__ import annotations
 
 import argparse
+import bisect
 import csv
 import getpass
 import hashlib
@@ -64,9 +79,13 @@ UNIVERSE = ROOT / "research" / "universe.toml"
 YAHOO = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?period1=0&period2={end}&interval=1d&events=div%2Csplit"
 EODHD = "https://eodhd.com/api/eod/{symbol}?{query}"
 EODHD_FROM = date(1990, 1, 1)  # full history: the paid plan returns each listing's whole life
-ALLOWED_HOSTS = frozenset({"query1.finance.yahoo.com", "eodhd.com"})
+BOE = (
+    "https://www.bankofengland.co.uk/boeapps/database/_iadb-fromshowcolumns.asp?csv.x=yes"
+    "&Datefrom=01/Jan/1975&Dateto=now&SeriesCodes={code}&CSVF=TN&UsingCodes=Y&VPD=Y&VFD=N"
+)
+ALLOWED_HOSTS = frozenset({"query1.finance.yahoo.com", "eodhd.com", "www.bankofengland.co.uk"})
 LONDON = ZoneInfo("Europe/London")
-CURRENCIES = {"GBp": "GBX", "GBX": "GBX", "GBP": "GBP"}
+CURRENCIES = {"GBp": "GBX", "GBX": "GBX", "GBP": "GBP", "USD": "USD"}
 TICKER = re.compile(r"^[A-Z0-9]{1,6}$")
 SYMBOL = re.compile(r"^[A-Za-z0-9^=-]{1,12}(\.[A-Za-z]{1,3})?$")
 
@@ -82,6 +101,8 @@ MAX_OPEN_CLOSE_GAP = 0.20  # opens and closes must be adjusted alike
 MAX_SKIPPED_SHARE = 0.01  # more unusable rows than this is a problem
 ACCUMULATING_MAX_YIELD = 0.005
 DISTRIBUTING_YIELD = (0.0005, 0.10)
+IRREGULAR = "irregular"  # pays dividends in some years only: the yearly check is skipped
+MAX_SPLICE_GAP_DAYS = 7  # a US proxy may have no session on the fund's first (London) day
 
 Opener = Callable[[str], bytes]
 
@@ -94,15 +115,37 @@ class ExportError(Exception):
 class Source:
     yahoo: str
     eodhd: str | None  # the primary source when set (Yahoo cross-checks it); else Yahoo alone
-    distributing: bool
+    distributing: bool | str  # True, False or IRREGULAR
 
 
 @dataclass(frozen=True)
 class Fund:
     ticker: str
-    role: str
+    role: str  # trade, benchmark or research (a Spec A or B fund; never traded by v1)
     primary: Source
     proxies: list[Source]
+    candidates: list[Source] = field(default_factory=list)  # shown by --list only, never exported
+
+
+@dataclass(frozen=True)
+class RateSeries:
+    """A daily Bank of England series, optionally checked against a Yahoo symbol."""
+
+    name: str
+    code: str
+    unit: str
+    bounds: tuple[float, float]  # every value must lie within these (inclusive)
+    yahoo: str | None
+
+
+SERIES = (
+    RateSeries(
+        "GBPUSD", "XUDLUSS", "US dollars per pound, Bank of England 4pm London spot", (0.5, 3.5), "GBPUSD=X"
+    ),
+    RateSeries(
+        "BANKRATE", "IUDBEDR", "percent a year, Bank of England official Bank Rate", (0.0, 20.0), None
+    ),
+)
 
 
 @dataclass(frozen=True)
@@ -157,7 +200,10 @@ def default_opener(url: str) -> bytes:
 
 def _source(raw: dict[str, Any]) -> Source:
     eodhd = raw.get("eodhd")
-    source = Source(str(raw["yahoo"]), None if eodhd is None else str(eodhd), bool(raw["distributing"]))
+    distributing = raw["distributing"]
+    if not isinstance(distributing, bool) and distributing != IRREGULAR:
+        raise ExportError(f"invalid distributing value in universe: {distributing!r}")
+    source = Source(str(raw["yahoo"]), None if eodhd is None else str(eodhd), distributing)
     if not SYMBOL.fullmatch(source.yahoo) or (
         source.eodhd is not None and not SYMBOL.fullmatch(source.eodhd)
     ):
@@ -174,6 +220,7 @@ def load_universe(path: Path = UNIVERSE) -> tuple[list[Fund], date]:
                 str(f["role"]),
                 _source(f),
                 [_source(p) for p in f["proxies"]],
+                [_source(c) for c in f.get("candidates", [])],
             )
             for f in raw["fund"]
         ]
@@ -181,7 +228,7 @@ def load_universe(path: Path = UNIVERSE) -> tuple[list[Fund], date]:
     except (KeyError, TypeError, ValueError, tomllib.TOMLDecodeError) as error:
         raise ExportError(f"invalid universe file: {error!r}") from error
     for fund in funds:
-        if not TICKER.fullmatch(fund.ticker) or fund.role not in {"trade", "benchmark"}:
+        if not TICKER.fullmatch(fund.ticker) or fund.role not in {"trade", "benchmark", "research"}:
             raise ExportError(f"invalid ticker or role in universe: {fund.ticker!r} {fund.role!r}")
     return funds, hold_out
 
@@ -247,6 +294,13 @@ def _check_bars(symbol: str, bars: list[Bar]) -> None:
 
 def yield_problem(source: Source, series: Series) -> str | None:
     low, high = DISTRIBUTING_YIELD
+    if source.distributing == IRREGULAR:  # some years pay nothing: only the overall cap applies
+        too_high = series.yield_ > high
+        return (
+            f"{series.symbol}: marked irregular but its adjustment implies a {series.yield_:.2%} yearly yield"
+            if too_high
+            else None
+        )
     if not source.distributing and series.yield_ > ACCUMULATING_MAX_YIELD:
         return f"{series.symbol}: marked accumulating but its adjustment implies a {series.yield_:.2%} yearly yield"
     if source.distributing and not low <= series.yield_ <= high:
@@ -306,28 +360,87 @@ def fetch_eodhd(symbol: str, key: str, opener: Opener, today: date, currency: st
     return series
 
 
-def _in_currency(series: Series, currency: str) -> list[Bar]:
+def _usd_per_gbp(fx: dict[date, float], days: list[date], day: date, symbol: str) -> float:
+    """The latest GBP/USD rate on or before the day (the Bank of England skips UK holidays);
+    `days` is `fx`'s days, sorted."""
+    at = bisect.bisect_right(days, day)
+    if at == 0:
+        raise ExportError(f"{symbol}: no GBP/USD rate on or before {day} to convert it to pounds")
+    return fx[days[at - 1]]
+
+
+def _in_currency(series: Series, currency: str, fx: dict[date, float] | None = None) -> list[Bar]:
     if series.currency == currency:
         return series.bars
+    if series.currency == "USD" and currency in {"GBP", "GBX"}:
+        if not fx:
+            raise ExportError(f"{series.symbol}: priced in USD but no GBP/USD series was fetched")
+        unit = 100.0 if currency == "GBX" else 1.0
+        days = sorted(fx)
+        out = []
+        for b in series.bars:
+            to_gbp = unit / _usd_per_gbp(fx, days, b.day, series.symbol)
+            out.append(Bar(b.day, b.open * to_gbp, b.close * to_gbp))
+        return out
     factor = {("GBP", "GBX"): 100.0, ("GBX", "GBP"): 0.01}.get((series.currency, currency))
     if factor is None:
         raise ExportError(f"{series.symbol}: can't convert {series.currency} to {currency}")
     return [Bar(b.day, b.open * factor, b.close * factor) for b in series.bars]
 
 
-def splice(primary: Series, proxies: list[Series]) -> tuple[list[Bar], list[dict[str, str]]]:
-    """Proxies (oldest first) under the primary, newest first, each scaled at its first common day."""
+def splice(
+    primary: Series, proxies: list[Series], fx: dict[date, float] | None = None
+) -> tuple[list[Bar], list[dict[str, str]]]:
+    """Proxies (oldest first) under the primary, newest first, each converted to the primary's
+    currency and scaled at the first day both have (on or up to 7 days after the primary's first)."""
     bars, splices = list(primary.bars), []
     for proxy in reversed(proxies):
         start = bars[0].day
-        proxy_bars = {b.day: b for b in _in_currency(proxy, primary.currency)}
-        if start not in proxy_bars:
-            raise ExportError(f"{proxy.symbol} has no bar on {start} to splice under {primary.symbol}")
-        ratio = bars[0].close / proxy_bars[start].close
+        proxy_bars = {b.day: b for b in _in_currency(proxy, primary.currency, fx)}
+        by_day = {b.day: b for b in bars}
+        common = [d for d in sorted(by_day) if d in proxy_bars and (d - start).days <= MAX_SPLICE_GAP_DAYS]
+        if not common:
+            raise ExportError(
+                f"{proxy.symbol} has no bar on {start} or the {MAX_SPLICE_GAP_DAYS} days after it"
+                f" to splice under {primary.symbol}"
+            )
+        at = common[0]
+        ratio = by_day[at].close / proxy_bars[at].close
         earlier = [Bar(b.day, b.open * ratio, b.close * ratio) for b in proxy_bars.values() if b.day < start]
         bars = sorted(earlier, key=lambda b: b.day) + bars
-        splices.append({"proxy": proxy.symbol, "until": start.isoformat(), "ratio": f"{ratio:.6f}"})
+        splices.append(
+            {
+                "proxy": proxy.symbol,
+                "currency": proxy.currency,
+                "until": start.isoformat(),
+                "scaled_on": at.isoformat(),
+                "ratio": f"{ratio:.6f}",
+            }
+        )
     return bars, splices
+
+
+def fetch_boe(series: RateSeries, opener: Opener, today: date) -> dict[date, float]:
+    """A Bank of England daily series (CSV: a DATE column, then the series code), before today."""
+    body = opener(BOE.format(code=urllib.parse.quote(series.code)))
+    try:
+        rows = list(csv.reader(body.decode("utf-8-sig").splitlines()))
+        rows = [r for r in rows if any(cell.strip() for cell in r)]
+        if [c.strip().upper() for c in rows[0]] != ["DATE", series.code]:
+            raise ValueError("unexpected header")
+        values = {datetime.strptime(r[0].strip(), "%d %b %Y").date(): float(r[1]) for r in rows[1:]}
+    except (IndexError, ValueError, UnicodeDecodeError) as error:
+        raise ExportError(
+            f"{series.code}: unexpected Bank of England response ({type(error).__name__})"
+        ) from None
+    values = {d: v for d, v in values.items() if d < today}
+    low, high = series.bounds
+    bad = [d for d, v in values.items() if not (math.isfinite(v) and low <= v <= high)]
+    if bad:
+        raise ExportError(f"{series.code}: value on {min(bad)} outside {low}..{high}")
+    if not values:
+        raise ExportError(f"{series.code}: no values")
+    return dict(sorted(values.items()))
 
 
 def compare(bars: list[Bar], second: dict[date, float]) -> dict[str, float]:
@@ -377,20 +490,83 @@ def _write(path: Path, bars: list[Bar], currency: str) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def list_symbols(funds: list[Fund], opener: Opener, today: date) -> list[str]:
-    """Yahoo only: it is for choosing proxies, and EODHD's daily calls are shared with prod."""
+def list_symbols(
+    funds: list[Fund], opener: Opener, today: date, series: tuple[RateSeries, ...] = ()
+) -> list[str]:
+    """Yahoo and the Bank of England only: it is for choosing proxies, and EODHD's daily calls
+    are shared with prod. Each line says whether the symbol is the fund's own, a chosen proxy or
+    a candidate."""
     lines = []
     for fund in funds:
-        for source in [*fund.proxies, fund.primary]:
+        tagged = [
+            *((p, "proxy") for p in fund.proxies),
+            (fund.primary, f"own/{fund.role}"),
+            *((c, "candidate") for c in fund.candidates),
+        ]
+        for source, tag in tagged:
             try:
                 s = fetch_yahoo(source.yahoo, opener, today)
                 lines.append(
-                    f"{fund.ticker:5} {source.yahoo:10} {s.currency} {s.bars[0].day} .. {s.bars[-1].day}"
+                    f"{fund.ticker:5} {tag:15} {source.yahoo:12} {s.currency} {s.bars[0].day} .. {s.bars[-1].day}"
                     f" ({len(s.bars)} bars, {s.skipped} skipped, implied yield {s.yield_:.2%})"
                 )
             except ExportError as error:
-                lines.append(f"{fund.ticker:5} {source.yahoo:10} FAILED: {error}")
+                lines.append(f"{fund.ticker:5} {tag:15} {source.yahoo:12} FAILED: {error}")
+    for rate in series:
+        try:
+            values = fetch_boe(rate, opener, today)
+            lines.append(f"{rate.name:8} BoE {rate.code} {min(values)} .. {max(values)} ({len(values)} days)")
+        except ExportError as error:
+            lines.append(f"{rate.name:8} BoE {rate.code} FAILED: {error}")
     return lines
+
+
+def _write_values(path: Path, values: dict[date, float]) -> str:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(["date", "value"])
+        for d, v in values.items():
+            writer.writerow([d.isoformat(), f"{v:.6f}"])
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _export_series(
+    rate: RateSeries, hold_out: date, folder: Path, opener: Opener, today: date
+) -> tuple[dict[date, float], dict[str, Any], list[str]]:
+    values = fetch_boe(rate, opener, today)
+    problems: list[str] = []
+    check: dict[str, Any] = {"cross_check": "none (the official source)"}
+    if rate.yahoo is not None:
+        yahoo = fetch_yahoo(rate.yahoo, opener, today)
+        second = {b.day: b.close for b in yahoo.bars}
+        bars = [Bar(d, v, v) for d, v in values.items()]
+        check = compare(bars, second) | {
+            "cross_check": f"Yahoo {rate.yahoo}",
+            "yahoo_from": yahoo.bars[0].day.isoformat(),
+        }
+        problems += check_problems(rate.code, check)
+        common = [b for b in bars if b.day in second]
+        if common:
+            last = common[-1]
+            check["level_gap"] = abs(last.close / second[last.day] - 1)
+            if check["level_gap"] > MAX_LEVEL_GAP:
+                problems.append(
+                    f"{rate.code}: on {last.day} its value is {check['level_gap']:.1%} from Yahoo's"
+                )
+    dev = {d: v for d, v in values.items() if d < hold_out}
+    held = {d: v for d, v in values.items() if d >= hold_out}
+    info = check | {
+        "source": f"Bank of England {rate.code}",
+        "unit": rate.unit,
+        "first": min(values).isoformat(),
+        "last": max(values).isoformat(),
+        "dev_rows": len(dev),
+        "hold_out_rows": len(held),
+        "dev_sha256": _write_values(folder / "dev" / "series" / f"{rate.name}.csv", dev),
+        "hold_out_sha256": _write_values(folder / "holdout" / "series" / f"{rate.name}.csv", held),
+    }
+    return values, info, problems
 
 
 def _cross_check(used: Series, yahoo: Series) -> tuple[dict[str, Any], list[str]]:
@@ -427,7 +603,15 @@ def _cross_check(used: Series, yahoo: Series) -> tuple[dict[str, Any], list[str]
 
 
 def _export_fund(  # noqa: PLR0913, PLR0917 - the export's inputs
-    fund: Fund, hold_out: date, folder: Path, opener: Opener, today: date, eodhd_key: str
+    fund: Fund,
+    hold_out: date,
+    folder: Path,
+    opener: Opener,
+    today: date,
+    eodhd_key: str,
+    fx: dict[date, float] | None = None,
+    *,
+    accept_problems: bool = False,
 ) -> tuple[dict[str, Any], list[str]]:
     problems: list[str] = []
     checks = {}
@@ -439,6 +623,11 @@ def _export_fund(  # noqa: PLR0913, PLR0917 - the export's inputs
             s = fetch_eodhd(source.eodhd, eodhd_key, opener, today, yahoo.currency)
             check, found = _cross_check(s, yahoo)
             problems += found
+            if (s.bars[0].day - yahoo.bars[0].day).days > MAX_START_GAP_DAYS and not accept_problems:
+                raise ExportError(  # a free-plan key: stop before spending more of prod's daily calls
+                    f"{s.symbol}: EODHD starts {s.bars[0].day}, Yahoo {yahoo.bars[0].day}; a free-plan key"
+                    " returns only a year, so the export stopped before any further EODHD call"
+                )
         if (problem := yield_problem(source, s)) is not None:
             problems.append(problem)
         if s.skipped > MAX_SKIPPED_SHARE * (len(s.bars) + s.skipped):
@@ -451,7 +640,11 @@ def _export_fund(  # noqa: PLR0913, PLR0917 - the export's inputs
         }
         series.append(s)
     primary = series[-1]
-    bars, splices = splice(primary, series[:-1])
+    if primary.currency not in {"GBP", "GBX"}:
+        problems.append(
+            f"{primary.symbol}: priced in {primary.currency}, not pounds or pence (not a GBP line)"
+        )
+    bars, splices = splice(primary, series[:-1], fx)
     dev = [b for b in bars if b.day < hold_out]
     held = [b for b in bars if b.day >= hold_out]
     info = {
@@ -478,6 +671,7 @@ def export(  # noqa: PLR0913 - the export's inputs
     *,
     eodhd_key: str,
     accept_problems: bool = False,
+    series: tuple[RateSeries, ...] = (),
 ) -> dict[str, Any]:
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise ExportError(f"{out} exists and is not empty: choose a new folder")
@@ -492,14 +686,24 @@ def export(  # noqa: PLR0913 - the export's inputs
                 "each series with an EODHD symbol uses EODHD's adjusted prices, checked against"
                 " Yahoo's over their common days (see each source's used and cross_check); EODHD"
                 " years before Yahoo's first day (eodhd_from, yahoo_from) are unchecked; a series"
-                " without one (the Vanguard fund under VAGP) is Yahoo's alone, unchecked"
+                " without one (the Vanguard fund under VAGP) is Yahoo's alone, unchecked; USD"
+                " proxies are converted at the Bank of England's GBP/USD rate (series/GBPUSD.csv)"
             ),
             "funds": {},
+            "series": {},
             "problems": [],
         }
+        fx: dict[date, float] | None = None
+        for rate in series:
+            values, manifest["series"][rate.name], problems = _export_series(
+                rate, hold_out, building, opener, today
+            )
+            manifest["problems"] += problems
+            if rate.name == "GBPUSD":
+                fx = values
         for fund in funds:
             manifest["funds"][fund.ticker], problems = _export_fund(
-                fund, hold_out, building, opener, today, eodhd_key
+                fund, hold_out, building, opener, today, eodhd_key, fx, accept_problems=accept_problems
             )
             manifest["problems"] += problems
         if manifest["problems"] and not accept_problems:
@@ -531,7 +735,7 @@ def main(argv: list[str] | None = None, opener: Opener = default_opener) -> int:
     try:
         funds, hold_out = load_universe()
         if args.list:
-            print("\n".join(list_symbols(funds, opener, today)))
+            print("\n".join(list_symbols(funds, opener, today, SERIES)))
             return 0
         if args.out.resolve().is_relative_to(ROOT):
             raise ExportError(f"--out {args.out} is inside the repository: use a folder outside it")
@@ -539,12 +743,19 @@ def main(argv: list[str] | None = None, opener: Opener = default_opener) -> int:
         if not key or not key.isprintable() or " " in key:
             raise ExportError("EODHD key missing: paste it when asked (it isn't shown)")
         manifest = export(
-            funds, hold_out, args.out, opener, today, eodhd_key=key, accept_problems=args.accept_problems
+            funds,
+            hold_out,
+            args.out,
+            opener,
+            today,
+            eodhd_key=key,
+            accept_problems=args.accept_problems,
+            series=SERIES,
         )
     except (ExportError, OSError, EOFError) as error:  # EOFError: no terminal for the key prompt
         print(f"export failed: {error}", file=sys.stderr)
         return 1
-    print(f"wrote {len(manifest['funds'])} funds to {args.out}")
+    print(f"wrote {len(manifest['funds'])} funds and {len(manifest['series'])} series to {args.out}")
     print(f"upload with: gcloud storage cp -r {args.out} gs://<your-private-bucket>/history-{today}")
     return 0
 

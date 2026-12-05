@@ -10,6 +10,14 @@
 # against the data. `proxies` are older funds on the same index, spliced under the fund's own
 # history (oldest first), chosen from `--list` output before any price data is examined.
 
+# Since the experiment platform's step 0 it is also a catalogue: `research` funds are Spec A and
+# B buckets (docs/strategies/etf-rotation.md, turn-of-month.md), exported but never traded by
+# v1 and ignored by research/run_backtest.py. `candidates` are symbols `--list` shows so the
+# owner can choose proxies (and the commodity bucket's GBP line) from first dates only; the
+# export never fetches them. A chosen candidate moves to `proxies` in a reviewed PR. US symbols
+# are bare on Yahoo and ".US" on EODHD; a USD proxy is converted to pounds at GBP/USD.
+# `distributing = "irregular"`: dividends in some years only (no yearly check).
+
 hold_out_start = "2023-01-01"
 
 [[fund]]
@@ -27,6 +35,9 @@ yahoo = "VUKE.L"
 eodhd = "VUKE.LSE"
 distributing = true
 proxies = []
+candidates = [
+  { yahoo = "ISF.L", eodhd = "ISF.LSE", distributing = true },
+]
 
 [[fund]]
 ticker = "EMIM"   # emerging markets, MSCI EM IMI
@@ -35,6 +46,10 @@ yahoo = "EMIM.L"
 eodhd = "EMIM.LSE"
 distributing = false
 proxies = []
+candidates = [
+  { yahoo = "IEEM.L", eodhd = "IEEM.LSE", distributing = true },
+  { yahoo = "EEM", eodhd = "EEM.US", distributing = true },
+]
 
 [[fund]]
 ticker = "IGLT"   # UK gilts
@@ -69,6 +84,10 @@ yahoo = "SGLN.L"
 eodhd = "SGLN.LSE"
 distributing = false
 proxies = []
+candidates = [
+  { yahoo = "PHAU.L", eodhd = "PHAU.LSE", distributing = false },
+  { yahoo = "GLD", eodhd = "GLD.US", distributing = false },
+]
 
 [[fund]]
 ticker = "SSAC"   # MSCI ACWI: the owner's benchmark, never traded (monitoring spec)
@@ -77,3 +96,105 @@ yahoo = "SSAC.L"
 eodhd = "SSAC.LSE"
 distributing = false
 proxies = []
+
+# --- Spec A and B buckets (research only; symbols and flags unverified until --list) ---
+
+[[fund]]
+ticker = "VUSA"   # US large cap, S&P 500
+role = "research"
+yahoo = "VUSA.L"
+eodhd = "VUSA.LSE"
+distributing = true
+proxies = []
+candidates = [
+  { yahoo = "IUSA.L", eodhd = "IUSA.LSE", distributing = true },
+  { yahoo = "SPY", eodhd = "SPY.US", distributing = true },
+]
+
+[[fund]]
+ticker = "EQQQ"   # US technology, Nasdaq-100
+role = "research"
+yahoo = "EQQQ.L"
+eodhd = "EQQQ.LSE"
+distributing = true
+proxies = []
+candidates = [
+  { yahoo = "QQQ", eodhd = "QQQ.US", distributing = "irregular" },
+]
+
+[[fund]]
+ticker = "VERX"   # Europe ex-UK, FTSE Developed Europe ex UK
+role = "research"
+yahoo = "VERX.L"
+eodhd = "VERX.LSE"
+distributing = true
+proxies = []
+candidates = [
+  { yahoo = "IEUX.L", eodhd = "IEUX.LSE", distributing = true },
+]
+
+[[fund]]
+ticker = "VMID"   # UK mid cap, FTSE 250
+role = "research"
+yahoo = "VMID.L"
+eodhd = "VMID.LSE"
+distributing = true
+proxies = []
+candidates = [
+  { yahoo = "MIDD.L", eodhd = "MIDD.LSE", distributing = true },
+]
+
+[[fund]]
+ticker = "VJPN"   # Japan, FTSE Japan
+role = "research"
+yahoo = "VJPN.L"
+eodhd = "VJPN.LSE"
+distributing = true
+proxies = []
+candidates = [
+  { yahoo = "IJPN.L", eodhd = "IJPN.LSE", distributing = true },
+  { yahoo = "EWJ", eodhd = "EWJ.US", distributing = true },
+]
+
+[[fund]]
+ticker = "VAPX"   # Asia Pacific ex-Japan, FTSE Developed Asia Pacific ex Japan
+role = "research"
+yahoo = "VAPX.L"
+eodhd = "VAPX.LSE"
+distributing = true
+proxies = []
+candidates = [
+  { yahoo = "EPP", eodhd = "EPP.US", distributing = true },
+]
+
+[[fund]]
+ticker = "IWDP"   # global property, FTSE EPRA Nareit Developed Dividend+
+role = "research"
+yahoo = "IWDP.L"
+eodhd = "IWDP.LSE"
+distributing = true
+proxies = []
+candidates = [
+  { yahoo = "RWO", eodhd = "RWO.US", distributing = true },
+]
+
+[[fund]]
+ticker = "SLXX"   # sterling corporate bonds, Markit iBoxx GBP Corporates
+role = "research"
+yahoo = "SLXX.L"
+eodhd = "SLXX.LSE"
+distributing = true
+proxies = []
+
+[[fund]]
+ticker = "CMOD"   # broad commodities, Bloomberg Commodity (GBP line to confirm)
+role = "research"
+yahoo = "CMOD.L"
+eodhd = "CMOD.LSE"
+distributing = false
+proxies = []
+candidates = [
+  { yahoo = "CMOP.L", eodhd = "CMOP.LSE", distributing = false },
+  { yahoo = "ICOM.L", eodhd = "ICOM.LSE", distributing = false },
+  { yahoo = "DBC", eodhd = "DBC.US", distributing = "irregular" },
+]

@@ -1,11 +1,11 @@
 # Experiment platform: strategies as plug-ins, experiments as config files
 
-- **Status**: approved by the owner 2026-12-04 ("re-architect first, then run the specs"); not started
+- **Status**: approved by the owner 2026-12-04 ("re-architect first, then run the specs"); step 0 in progress
 - **Branch / PR**: one PR per step in "Order of work"
 - **Risk class**: standard for `strategy/`, `portfolio/`, `backtest/`, `research/` and docs;
   **high** for `research/universe.toml`, `scripts/`, `config/`, the ledger, `app/`, `brokers/`
   and `risk/` (owner `/approve-risk`)
-- **Started**: not yet
+- **Started**: 2026-12-05
 
 ## Goal
 After this work, a new strategy experiment should need only a strategy module, its spec in
@@ -223,3 +223,6 @@ ceilings beyond what an accepted ADR-0023 adds; ML; running two strategies live 
 ## Progress log
 - 2026-12-04: plan, specs A–D and ADRs 0021–0023 written in the planning chat and committed
   for review in PR #96; work not started.
+- 2026-12-05: #96 merged. Step 0 built ([sub-plan](2026-12-05-step0-data-exports.md)): EODHD
+  catalogue and export changes, SPY (Alpaca) and EUR/USD (Dukascopy) scripts, runbook
+  `docs/runbooks/data-exports.md`.
