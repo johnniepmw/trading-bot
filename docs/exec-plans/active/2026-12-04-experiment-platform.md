@@ -166,7 +166,10 @@ becomes one profile and `profit-first` (ADR-0022) another.
      account, then runs it) and the Dukascopy EUR/USD export script (no account needed).
    - Neither depends on steps 1 to 3.
 1. Strategy contract, registry, helpers moved to `portfolio/`, engine generalised, trend
-   ported (AC1 checked through the old runner first, AC3, AC4).
+   ported (AC1 checked through the old runner first, AC3, AC4). As built (2026-12-05): the
+   helpers are in `strategy/sizing.py`, and the old runner's `--replay` on real data waits for
+   the owner's 2026-11 export; the old runner stays until that replay passes, and no new spec
+   runs before it.
 2. Experiment runner, criteria library, catalogue and pools, with trials 1 and 2 as
    experiment files (AC1, AC5).
 3. Live cycle, ledger migration, shadow mode and dashboard. This step is high risk (AC6,
@@ -201,6 +204,10 @@ Shadow runs of Specs A and B start when step 3 lands, whatever the backtests sho
   `portfolio/`, because contract 2b keeps the two independent; `portfolio` keeps copies for
   the live cycle until step 3. `Strategy.targets` takes only the view (its `as_of` is the
   decision day).
+- 2026-12-05, step 1: AC1 on real data is deferred until the owner uploads the 2026-11
+  development export (no network or bucket access from the agent's session). AC1 is checked
+  twice: through the old runner's `--replay`, then through step 2's experiment files.
+  `research/run_backtest.py` is kept until both pass.
 - Each new strategy goes in through the plug-in contract. The `optimize` skill rules in
   AGENTS.md still apply.
 

@@ -123,3 +123,19 @@ def test_an_implausible_rate_is_refused(rate: float) -> None:
 def test_the_engine_keeps_each_decision_days_targets() -> None:
     result = run({EQ: flat(EQ, [FRI, MON])}, Fixed({EQ: 0.5}, frozenset({FRI})), config())
     assert result.targets == [(FRI, Targets({EQ: 0.5}))]
+
+
+def test_a_negative_rate_charges_cash() -> None:
+    result = run({EQ: flat(EQ, [MON, TUE])}, CASH, config(cash_rate={MON: -3.65}))
+    assert result.interest == Decimal("-0.1")
+    assert result.cash[-1] == Decimal("999.9")
+
+
+def test_an_override_cost_limits_what_the_cash_can_buy() -> None:
+    # Friday's 25% target is 25 units at £10; Monday opens at £40, so cash binds:
+    # 1000 / (40 x 1.1) = 22.7 -> 22 units at a 10% override (25 at no cost)
+    history = {EQ: [Bar(EQ, FRI, open=10.0, close=10.0), Bar(EQ, MON, open=40.0, close=40.0)]}
+    strategy = Fixed({EQ: 0.25}, frozenset({FRI}))
+    free = run(history, strategy, config(costs=CostModel(Decimal(0))))
+    dear = run(history, strategy, config(costs=CostModel(Decimal(0), {EQ: Decimal("0.1")})))
+    assert (free.fills[0].quantity, dear.fills[0].quantity) == (25, 22)

@@ -552,7 +552,11 @@ def test_a_replay_of_a_trial_that_never_ran_is_refused(
     assert not log.exists() and not report.exists()
 
 
-def test_a_replay_cant_also_be_a_rerun(tmp_path: Path, export: Path) -> None:
+def test_a_replay_cant_also_be_a_rerun(
+    tmp_path: Path, export: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     args = ["--trial", "1", "--data", str(export), "--report", str(tmp_path / "r.md")]
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit) as exit_:
         rb.main([*args, "--replay", "--rerun-reason", "x"])
+    assert exit_.value.code == 2
+    assert "not allowed with argument" in capsys.readouterr().err

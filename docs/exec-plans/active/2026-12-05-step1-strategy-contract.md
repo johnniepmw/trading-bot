@@ -1,6 +1,6 @@
 # Experiment platform step 1: the strategy contract and a generic engine
 
-- **Status**: in review
+- **Status**: in review (AC1's real-data replay deferred to the owner's export; see below)
 - **Parent**: [experiment platform plan](2026-12-04-experiment-platform.md), Order of work step 1
 - **Branch / PR**: ccr-682bed51-r0dw2c / (this PR)
 - **Risk class**: standard (`strategy/`, `backtest/`, `research/run_backtest.py`, tests, docs;
@@ -16,7 +16,7 @@ trend result stays exactly the same. Specs A and B then arrive as plug-ins (step
 | # | Criterion | Evidence |
 |---|---|---|
 | AC1 (synthetic half) | The ported engine reproduces the old engine's full results (every equity and cash value, fill and risk decision) on ten synthetic cases: base, both SMA and both volatility neighbours, quarterly, 2x costs, a gappy market and a small account | `tests/backtest/test_golden.py` against `golden_trend.json`, written by the old engine in commit 945dcc0; `regression.json` unchanged |
-| AC1 (real data, old runner) | `run_backtest.py --trial 1/2 --replay` on the owner's 2026-11 development export reproduces the 2026-11-29 reports apart from the replay note and commit line, and writes no trial-log rows | `test_a_replay_reproduces_the_report_and_logs_nothing`, `test_a_replay_of_trial_2_counts_the_rows_logged_when_it_ran`; the real replay waits for the owner's export (below) |
+| AC1 (real data, old runner) | **Deferred, not met in this PR.** `run_backtest.py --trial 1/2 --replay` on the owner's 2026-11 development export reproduces the 2026-11-29 reports apart from the replay note and commit line | Needs the owner's export (below). Built here and tested on synthetic exports: `--replay` itself (`test_a_replay_reproduces_the_report_and_logs_nothing`, `test_a_replay_of_trial_2_counts_the_rows_logged_when_it_ran`). Gate: no new spec runs, and the old runner is not deleted, until this replay passes |
 | AC3 | Strategies stay pure, and a strategy can't see bars after `as_of` | `make arch` (12 contracts kept); `test_a_poisoned_future_bar_never_changes_the_targets` (Hypothesis); `test_a_view_holds_only_bars_on_or_before_its_day`; the runner's planted-peek test now patches the view |
 | AC4 (step 1 part) | The cost model and cash accrual match hand-computed fixtures | `tests/backtest/test_costs_and_interest.py` |
 | AC8 | ARCHITECTURE.md describes the new structure | this PR |
@@ -44,6 +44,11 @@ trend result stays exactly the same. Specs A and B then arrive as plug-ins (step
 - Cash interest accrues on the previous day's cash at the previous day's rate, for the calendar
   days between sessions (a weekend earns three), credited before the open's fills. Without a
   rate series cash earns nothing, as in trials 1 and 2.
+- Cash interest uses the rate on the previous session for the whole gap, so a rate dated on a
+  weekend or holiday applies from the next session (Bank Rate changes on Thursdays; the error
+  is a day's interest at most).
+- The rerun guard now matches any `<prefix>base` row (`startswith`), which also covers a rerun
+  whose base row carries a suffix; stricter than `==`, same result on today's log.
 - `--replay` on the old runner counts the trial-log rows as they stood when the trial first
   ran, so its report matches the original line for line; it refuses a trial with no logged runs
   and can't be combined with `--rerun-reason`.

@@ -99,9 +99,17 @@ class Strategy(Protocol):
         ...
 
     def decision_days(self, sessions: Sequence[date]) -> set[date]:
-        """The closes in `sessions` that decide the next open's orders."""
+        """The closes in `sessions` that decide the next open's orders.
+
+        `sessions` is the whole run's calendar, future days included, as the live trading
+        calendar knows them; use only calendar facts, never anything learned from prices.
+        """
         ...
 
     def targets(self, view: MarketView) -> Targets:
-        """Target weights at `view.as_of`, from the view alone."""
+        """Target weights at `view.as_of`, from the view alone.
+
+        Work in floats or set a Decimal context explicitly: the backtest engine calls this
+        inside its own Decimal context (28 digits, rounding down), not Python's default.
+        """
         ...

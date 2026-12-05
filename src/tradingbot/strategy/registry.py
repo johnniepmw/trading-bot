@@ -14,7 +14,8 @@ def _trend(params: TrendParams) -> Strategy:
     return TrendStrategy(params)
 
 
-# name -> (params class, constructor); a new strategy adds one line here
+# name -> (params class, constructor); a new strategy adds one line here. `Any` because each
+# entry pairs its own params class with its constructor, which a Mapping can't type per entry.
 REGISTRY: Mapping[str, tuple[type[Any], Callable[[Any], Strategy]]] = {
     "trend": (TrendParams, _trend),
 }

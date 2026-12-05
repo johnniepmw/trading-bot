@@ -41,7 +41,7 @@ def cases() -> dict[str, tuple[dict[Instrument, list[Bar]], dict[str, Any]]]:
         "sma150": (base, {"sma_days": 150}),
         "sma270": (base, {"sma_days": 270}),
         "vol8": (base, {"vol_target": 0.08}),
-        "vol12": (base, {"vol_target": 0.12}),
+        "vol12": (base, {"vol_target": 0.12}),  # the cap never binds here: pins pass-through only
         "quarterly": (base, {"signal_months": QUARTERS}),
         "cost2x": (base, {"cost_per_side": Decimal("0.003")}),
         "gappy": (gappy, {}),
