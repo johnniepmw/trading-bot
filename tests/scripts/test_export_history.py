@@ -1211,3 +1211,10 @@ def test_a_proxy_is_spliced_at_a_late_primarys_first_eodhd_day(tmp_path: Path) -
     assert manifest["problems"] == []
     assert manifest["funds"]["AAA"]["splices"][0]["until"] == DAYS[0].isoformat()
     assert manifest["funds"]["AAA"]["first"] == early[0].isoformat()
+
+
+def test_a_lapsed_key_is_named_even_when_yahoos_history_is_years_longer(tmp_path: Path) -> None:
+    # the usual case: Yahoo's history goes back years, a free-plan key returns about a year
+    p = {"AAA.L": yahoo([date(2015, 1, 5), *DAYS], [50.0, *CLOSES]), "AAA.LSE": eodhd(DAYS, CLOSES)}
+    with pytest.raises(ex.ExportError, match=r"\(a free-plan key returns only a year\)"):
+        ex.export([FUND], date(2023, 1, 1), tmp_path / "e", opener(p), date(2023, 6, 1), eodhd_key=KEY)
