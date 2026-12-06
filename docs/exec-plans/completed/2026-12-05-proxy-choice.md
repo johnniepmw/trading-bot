@@ -82,3 +82,27 @@ lapses.
   free-plan key and stops the export; a paid series starting up to a year after Yahoo's is
   recorded (`eodhd_from`, `yahoo_from`), and over a year is a problem. VJPN's missing month is
   covered by EWJ, spliced at EODHD's first VJPN day.
+
+## Follow-up: the owner's export of 2026-12-06 (`--accept-problems`)
+Problems the owner accepted beyond the agreed "no Yahoo data to check it", reviewed on the
+development data only (the hold-out was not opened):
+- IWDP: EODHD's adjusted close implies a 0.02% yearly yield for a fund paying about 3% (no
+  dividends before 2014, about 1/100 of them after: dollar or pound dividends on a pence
+  price). A real error that would understate property's return by about 3% a year. Fix
+  (follow-up PR): `dividends = "eodhd"` on IWDP rebuilds its total return from EODHD's dividend
+  list, converted to pence (dollars at the Bank of England rate on or before the ex-date); a
+  payment over 5% of the close before it refuses as a unit error, and the yearly dividend check
+  runs on the rebuilt series. EODHD's own 1/100 adjustment stays in (about 0.03% a year). The
+  owner reruns the export once.
+- SGLN, EQQQ, CMOP, IUSA: one day each differs from Yahoo by 31-67%. No development day in the
+  exported series moves that much (the largest are real: gold in pounds +13% on 2016-06-24,
+  EEM in October 2008), so the day is a Yahoo misprint or in the hold-out; IUSA's could also
+  fall after 2012-05-22, past its splice. The step 2 runner checks the hold-out for spikes at
+  its one look and refuses one.
+- IUSA's 23% level gap with Yahoo on 2026-12-04: the one disagreeing day shifts every later
+  level; its returns move against GBP/USD (correlation -0.18, VUSA's own -0.26, SPY in pounds
+  -0.47), so it is a sterling series, not a dollar one.
+- EEM (11.8%) and EWJ (-3%) implied yields: their share splits (2008, 2016) in EODHD's factor;
+  the adjusted prices run smoothly through both.
+- INXG no dividend in 2021, IEUX in 2007, EQQQ in 2006: plausible (index-linked gilts paid
+  almost nothing in 2021) or small.

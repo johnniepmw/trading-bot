@@ -17,6 +17,8 @@ The export:
   partial bar and duplicate rows, and refuses implausible jumps; an open far from its close
   refuses a Yahoo series, while in an EODHD series the close stands in for it, as for a missing
   open (listed as `bad_opens`; over 1% of rows, or a close that jumped too, is a problem);
+- for a series marked `dividends = "eodhd"` (IWDP), rebuilds the total return from EODHD's
+  dividend list in the price's currency, where EODHD's own adjustment is wrong (one more call);
 - checks each series' implied dividend yield, year by year, against whether it is marked
   distributing (Yahoo misses some London dividends or records them in the wrong unit);
 - splices proxies (older funds on the same index) under a fund's history, scaled by the
@@ -81,6 +83,7 @@ ROOT = Path(__file__).resolve().parents[1]
 UNIVERSE = ROOT / "research" / "universe.toml"
 YAHOO = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?period1=0&period2={end}&interval=1d&events=div%2Csplit"
 EODHD = "https://eodhd.com/api/eod/{symbol}?{query}"
+EODHD_DIV = "https://eodhd.com/api/div/{symbol}?{query}"
 EODHD_FROM = date(1990, 1, 1)  # full history: the paid plan returns each listing's whole life
 BOE = (
     "https://www.bankofengland.co.uk/boeapps/database/_iadb-fromshowcolumns.asp?csv.x=yes"
@@ -108,6 +111,8 @@ ACCUMULATING_MAX_YIELD = 0.005
 DISTRIBUTING_YIELD = (0.0005, 0.10)
 IRREGULAR = "irregular"  # pays dividends in some years only: the yearly check is skipped
 MAX_SPLICE_GAP_DAYS = 7  # a US proxy may have no session on the fund's first (London) day
+MAX_DIVIDEND_STEP = 0.05  # one payment over 5% of the close before it: a unit error
+DIVIDEND_SOURCES = frozenset({"eodhd"})
 
 Opener = Callable[[str], bytes]
 
@@ -121,6 +126,9 @@ class Source:
     yahoo: str
     eodhd: str | None  # the primary source when set (Yahoo cross-checks it); else Yahoo alone
     distributing: bool | str  # True, False or IRREGULAR
+    # "eodhd": rebuild the total return from EODHD's dividend list, converted to the price's
+    # currency, where EODHD's own adjustment is wrong (IWDP: dollar dividends on a pence price)
+    dividends: str | None = None
 
 
 @dataclass(frozen=True)
@@ -209,7 +217,10 @@ def _source(raw: dict[str, Any]) -> Source:
     distributing = raw["distributing"]
     if not isinstance(distributing, bool) and distributing != IRREGULAR:
         raise ExportError(f"invalid distributing value in universe: {distributing!r}")
-    source = Source(str(raw["yahoo"]), None if eodhd is None else str(eodhd), distributing)
+    dividends = raw.get("dividends")
+    if dividends is not None and (dividends not in DIVIDEND_SOURCES or eodhd is None):
+        raise ExportError(f"invalid dividends value in universe: {dividends!r} (needs an EODHD symbol)")
+    source = Source(str(raw["yahoo"]), None if eodhd is None else str(eodhd), distributing, dividends)
     if not SYMBOL.fullmatch(source.yahoo) or (
         source.eodhd is not None and not SYMBOL.fullmatch(source.eodhd)
     ):
@@ -378,6 +389,104 @@ def fetch_eodhd(symbol: str, key: str, opener: Opener, today: date, currency: st
     series.opens_filled = opens_filled
     series.bad_opens = sorted(set(bad_opens))
     return series
+
+
+def fetch_eodhd_dividends(
+    symbol: str, key: str, opener: Opener, today: date
+) -> list[tuple[date, float, str]]:
+    """EODHD's dividends before today: (ex-date, amount per share, currency)."""
+    query = urllib.parse.urlencode(
+        {
+            "from": EODHD_FROM.isoformat(),
+            "to": (today - timedelta(days=1)).isoformat(),
+            "fmt": "json",
+            "api_token": key,
+        }
+    )
+    body = opener(EODHD_DIV.format(symbol=urllib.parse.quote(symbol, safe=""), query=query))
+    try:
+        rows = [
+            (date.fromisoformat(r["date"]), float(r["value"]), str(r["currency"])) for r in json.loads(body)
+        ]
+    except (KeyError, TypeError, ValueError, RecursionError) as error:  # the type only, never the body or key
+        raise ExportError(f"{symbol}: unexpected EODHD dividend response ({type(error).__name__})") from None
+    return sorted(r for r in rows if r[0] < today)
+
+
+def _applicable(series: Series, dividends: list[tuple[date, float, str]]) -> list[tuple[date, float, str]]:
+    """Dividends with a close the day before inside the series (after its first day, up to its last)."""
+    first, last = series.bars[0].day, series.bars[-1].day
+    return [d for d in dividends if first < d[0] <= last]
+
+
+def _in_price_currency(  # noqa: PLR0913 - one payment and what converting it needs
+    series: Series,
+    day: date,
+    value: float,
+    currency: str,
+    *,
+    fx: dict[date, float] | None,
+    fx_days: list[date],
+) -> float:
+    if currency == "USD" and series.currency == "USD":
+        return value
+    if currency == "USD":
+        if fx is None:
+            raise ExportError(f"{series.symbol}: a dollar dividend on {day} needs GBP/USD rates")
+        gbp = value / _usd_per_gbp(fx, fx_days, day, series.symbol)
+    elif currency == "GBP":
+        gbp = value
+    elif currency in {"GBX", "GBp"}:
+        gbp = value / 100
+    else:
+        raise ExportError(f"{series.symbol}: a dividend on {day} in an unknown currency {currency!r}")
+    if series.currency == "GBX":
+        return gbp * 100
+    if series.currency == "GBP":
+        return gbp
+    raise ExportError(f"{series.symbol}: can't apply a {currency} dividend to a {series.currency} price")
+
+
+def with_dividends(
+    series: Series, dividends: list[tuple[date, float, str]], fx: dict[date, float] | None
+) -> Series:
+    """The series' total return rebuilt from a dividend list: every bar before an ex-date is
+    scaled by (1 - amount / the close the day before), amounts converted to the price's
+    currency (dollars at the Bank of England rate on or before the ex-date). Splits stay as
+    the series already has them."""
+    days = [b.day for b in series.bars]
+    fx_days = sorted(fx) if fx else []
+    scale = [1.0] * len(days)
+    for day, value, currency in _applicable(series, dividends):
+        at = bisect.bisect_left(days, day)
+        before = series.bars[at - 1].close
+        step = _in_price_currency(series, day, value, currency, fx=fx, fx_days=fx_days) / before
+        if not (math.isfinite(step) and 0 < step < MAX_DIVIDEND_STEP):
+            raise ExportError(
+                f"{series.symbol}: the dividend on {day} is {step:.1%} of the close the day before"
+                " (a unit error?)"
+            )
+        for i in range(at):
+            scale[i] *= 1 - step
+    bars = [Bar(b.day, b.open * k, b.close * k) for b, k in zip(series.bars, scale, strict=True)]
+    years = (days[-1] - days[0]).days / 365.25
+    growth = (1 + series.yield_) ** years / scale[0] if years > 0 else 1.0
+    year_end = {d.year: k for d, k in zip(days, scale, strict=True)}  # the last day of each year wins
+    yearly = {
+        y: (1 + series.yearly.get(y, 0.0)) * year_end[y] / year_end[y - 1] - 1
+        for y in sorted(year_end)
+        if y - 1 in year_end
+    }
+    rebuilt = Series(
+        series.symbol,
+        series.currency,
+        bars,
+        series.skipped,
+        growth ** (1 / years) - 1 if years > 0 else 0.0,
+        yearly,
+    )
+    rebuilt.opens_filled, rebuilt.bad_opens = series.opens_filled, series.bad_opens
+    return rebuilt
 
 
 def _usd_per_gbp(fx: dict[date, float], days: list[date], day: date, symbol: str) -> float:
@@ -655,7 +764,8 @@ def _export_fund(  # noqa: PLR0913, PLR0917 - the export's inputs
     series = []
     for source in [*fund.proxies, fund.primary]:
         yahoo = fetch_yahoo(source.yahoo, opener, today, check_opens=source.eodhd is None)
-        s, check = yahoo, {"used": f"Yahoo {source.yahoo}", "cross_check": "none (Yahoo alone)"}
+        check: dict[str, Any] = {"used": f"Yahoo {source.yahoo}", "cross_check": "none (Yahoo alone)"}
+        s = yahoo
         if source.eodhd is not None:
             s = fetch_eodhd(source.eodhd, eodhd_key, opener, today, yahoo.currency)
             check, found = _cross_check(s, yahoo, today)
@@ -667,6 +777,15 @@ def _export_fund(  # noqa: PLR0913, PLR0917 - the export's inputs
                     f"{s.symbol}: EODHD starts {s.bars[0].day}, Yahoo {yahoo.bars[0].day} ({why}),"
                     " so the export stopped before any further EODHD call"
                 )
+            if source.dividends == "eodhd":  # after the cross-check, which compares prices
+                paid = fetch_eodhd_dividends(source.eodhd, eodhd_key, opener, today)
+                used = _applicable(s, paid)
+                s = with_dividends(s, paid, fx)
+                check["dividends"] = {
+                    "source": "EODHD",
+                    "count": len(used),
+                    "currencies": sorted({c for _, _, c in used}),
+                }
         if (problem := yield_problem(source, s)) is not None:
             problems.append(problem)
         closes = {b.day: b.close for b in s.bars}

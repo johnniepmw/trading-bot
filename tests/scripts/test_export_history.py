@@ -80,7 +80,10 @@ def opener(pages: dict[str, bytes], fetched: list[str] | None = None):  # type: 
     def fetch(url: str) -> bytes:
         if fetched is not None:
             fetched.append(url)
-        symbol = urllib.parse.unquote(urllib.parse.urlparse(url).path.rsplit("/", 1)[-1])
+        path = urllib.parse.urlparse(url).path
+        symbol = urllib.parse.unquote(path.rsplit("/", 1)[-1])
+        if "/api/div/" in path:
+            symbol = f"div:{symbol}"  # EODHD's dividends, beside its prices
         if symbol in pages:
             return pages[symbol]
         raise ex.ExportError(f"unexpected symbol {symbol}")
@@ -1218,3 +1221,122 @@ def test_a_lapsed_key_is_named_even_when_yahoos_history_is_years_longer(tmp_path
     p = {"AAA.L": yahoo([date(2015, 1, 5), *DAYS], [50.0, *CLOSES]), "AAA.LSE": eodhd(DAYS, CLOSES)}
     with pytest.raises(ex.ExportError, match=r"\(a free-plan key returns only a year\)"):
         ex.export([FUND], date(2023, 1, 1), tmp_path / "e", opener(p), date(2023, 6, 1), eodhd_key=KEY)
+
+
+# --- IWDP's dividends (the owner's export, 2026-12-06): EODHD's adjustment is 1/100 of them --
+DIV_SRC = ex.Source("AAA.L", "AAA.LSE", distributing=True, dividends="eodhd")
+DIV_FUND = ex.Fund("AAA", "research", DIV_SRC, [])
+
+
+def divs(rows: list[tuple[date, float, str]]) -> bytes:
+    return json.dumps([{"date": d.isoformat(), "value": v, "currency": c} for d, v, c in rows]).encode()
+
+
+def gbx_pages(dividends: bytes) -> dict[str, bytes]:
+    return {
+        "AAA.L": yahoo(DAYS, CLOSES, currency="GBp"),
+        "AAA.LSE": eodhd(DAYS, CLOSES),
+        "div:AAA.LSE": dividends,
+    }
+
+
+def test_a_pound_dividend_on_a_pence_price_rebuilds_the_total_return() -> None:
+    # a 1% dividend: £0.0101 = 1.01p, ex on the third day, on a 101p close the day before
+    s = ex.with_dividends(
+        ex.Series("AAA.LSE", "GBX", [ex.Bar(d, c, c) for d, c in zip(DAYS, CLOSES, strict=True)]),
+        [(DAYS[2], 0.0101, "GBP")],
+        fx=None,
+    )
+    step = 1 - 1.01 / 101.0  # 1.01p on a 101p close the day before
+    assert [round(b.close, 9) for b in s.bars] == [
+        round(100.0 * step, 9),
+        round(101.0 * step, 9),
+        102.0,
+        103.0,
+        104.0,
+    ]
+
+
+def test_a_dollar_dividend_is_converted_at_the_bank_of_englands_rate_on_or_before_the_ex_date() -> None:
+    fx = {DAYS[0]: 1.25, DAYS[1]: 1.25}  # no rate on the ex-date: the day before's
+    s = ex.with_dividends(
+        ex.Series("AAA.LSE", "GBX", [ex.Bar(d, c, c) for d, c in zip(DAYS, CLOSES, strict=True)]),
+        [(DAYS[2], 0.0125, "USD")],
+        fx=fx,
+    )
+    assert round(s.bars[1].close, 9) == round(101.0 * (1 - 1.0 / 101.0), 9)  # $0.0125 = 1p
+
+
+def test_the_rebuilt_series_reports_its_dividend_yield() -> None:
+    s = ex.with_dividends(
+        ex.Series("AAA.LSE", "GBX", [ex.Bar(d, c, c) for d, c in zip(DAYS, CLOSES, strict=True)]),
+        [(DAYS[2], 0.0101, "GBP")],
+        fx=None,
+    )
+    assert round(s.yearly[2023], 6) == round(1 / (1 - 1.01 / 101.0) - 1, 6)
+
+
+@pytest.mark.parametrize(
+    ("value", "currency", "why"),
+    [(5.0, "GBP", "of the close"), (0.01, "EUR", "currency"), (-0.01, "GBP", "of the close")],
+)
+def test_an_implausible_dividend_refuses(value: float, currency: str, why: str) -> None:
+    with pytest.raises(ex.ExportError, match=why):
+        ex.with_dividends(
+            ex.Series("AAA.LSE", "GBX", [ex.Bar(d, c, c) for d, c in zip(DAYS, CLOSES, strict=True)]),
+            [(DAYS[2], value, currency)],
+            fx=None,
+        )
+
+
+def test_a_dollar_dividend_without_a_rate_refuses() -> None:
+    with pytest.raises(ex.ExportError, match="GBP/USD"):
+        ex.with_dividends(
+            ex.Series("AAA.LSE", "GBX", [ex.Bar(d, c, c) for d, c in zip(DAYS, CLOSES, strict=True)]),
+            [(DAYS[2], 0.01, "USD")],
+            fx=None,
+        )
+
+
+def test_dividends_outside_the_series_are_ignored() -> None:
+    bars = [ex.Bar(d, c, c) for d, c in zip(DAYS, CLOSES, strict=True)]
+    s = ex.with_dividends(
+        ex.Series("AAA.LSE", "GBX", bars), [(date(2020, 1, 2), 0.01, "GBP"), (DAYS[0], 0.01, "GBP")], fx=None
+    )
+    assert s.bars == bars  # before the first bar, or on it (no close the day before)
+
+
+def test_the_export_rebuilds_a_marked_series_from_eodhds_dividends(tmp_path: Path) -> None:
+    fetched: list[str] = []
+    manifest = ex.export(
+        [DIV_FUND],
+        date(2023, 1, 1),
+        tmp_path / "out",
+        opener(gbx_pages(divs([(DAYS[2], 0.0101, "GBP")])), fetched),
+        TODAY,
+        eodhd_key=KEY,
+        accept_problems=True,  # five fake days can't satisfy the yearly dividend check
+    )
+    source = manifest["funds"]["AAA"]["sources"]["AAA.LSE"]
+    assert source["dividends"] == {"source": "EODHD", "count": 1, "currencies": ["GBP"]}
+    assert any("/api/div/AAA.LSE" in u for u in fetched)
+    first = (tmp_path / "out" / "dev" / "AAA.csv").read_text().splitlines()[1].split(",")
+    assert round(float(first[2]), 6) == round(100.0 * (1 - 1.01 / 101.0), 6)
+
+
+def test_an_unmarked_series_never_asks_for_dividends(tmp_path: Path) -> None:
+    fetched: list[str] = []
+    ex.export([FUND], date(2023, 1, 1), tmp_path / "out", opener(pages(), fetched), TODAY, eodhd_key=KEY)
+    assert not any("/api/div/" in u for u in fetched)
+
+
+def test_a_dividend_request_never_shows_the_key() -> None:
+    with pytest.raises(ex.ExportError) as raised:
+        ex.fetch_eodhd_dividends("AAA.LSE", KEY, opener({"div:AAA.LSE": b"not json"}), TODAY)
+    assert KEY not in str(raised.value)
+
+
+def test_iwdp_is_rebuilt_from_eodhds_dividends_and_nothing_else_is() -> None:
+    marked = {f.ticker for f in ex.load_universe()[0] if f.primary.dividends}
+    marked |= {p.yahoo for f in ex.load_universe()[0] for p in f.proxies if p.dividends}
+    assert marked == {"IWDP"}
