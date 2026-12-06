@@ -127,7 +127,8 @@ class Source:
     eodhd: str | None  # the primary source when set (Yahoo cross-checks it); else Yahoo alone
     distributing: bool | str  # True, False or IRREGULAR
     # "eodhd": rebuild the total return from EODHD's dividend list, converted to the price's
-    # currency, where EODHD's own adjustment is wrong (IWDP: dollar dividends on a pence price)
+    # currency, where EODHD's own adjustment is missing (IWDP: ~1/100 of its dividends). Only
+    # for such series: on one whose adjustment is right it would count dividends twice.
     dividends: str | None = None
 
 
@@ -408,9 +409,15 @@ def fetch_eodhd_dividends(
         rows = [
             (date.fromisoformat(r["date"]), float(r["value"]), str(r["currency"])) for r in json.loads(body)
         ]
-    except (KeyError, TypeError, ValueError, RecursionError) as error:  # the type only, never the body or key
+    except (KeyError, TypeError, ValueError, OverflowError, RecursionError) as error:  # never the body or key
         raise ExportError(f"{symbol}: unexpected EODHD dividend response ({type(error).__name__})") from None
-    return sorted(r for r in rows if r[0] < today)
+    rows = [r for r in rows if r[0] < today and r[1] != 0]  # a zero row pays nothing
+    days = [r[0] for r in rows]
+    if len(set(days)) != len(days):
+        raise ExportError(
+            f"{symbol}: EODHD lists two dividends on {min(d for d in days if days.count(d) > 1)}"
+        )
+    return sorted(rows)
 
 
 def _applicable(series: Series, dividends: list[tuple[date, float, str]]) -> list[tuple[date, float, str]]:
@@ -461,7 +468,7 @@ def with_dividends(
         at = bisect.bisect_left(days, day)
         before = series.bars[at - 1].close
         step = _in_price_currency(series, day, value, currency, fx=fx, fx_days=fx_days) / before
-        if not (math.isfinite(step) and 0 < step < MAX_DIVIDEND_STEP):
+        if not (math.isfinite(step) and 0 < step <= MAX_DIVIDEND_STEP):
             raise ExportError(
                 f"{series.symbol}: the dividend on {day} is {step:.1%} of the close the day before"
                 " (a unit error?)"
@@ -779,12 +786,14 @@ def _export_fund(  # noqa: PLR0913, PLR0917 - the export's inputs
                 )
             if source.dividends == "eodhd":  # after the cross-check, which compares prices
                 paid = fetch_eodhd_dividends(source.eodhd, eodhd_key, opener, today)
+                eodhd_yield = s.yield_  # EODHD's own adjustment, kept for comparison
                 used = _applicable(s, paid)
                 s = with_dividends(s, paid, fx)
                 check["dividends"] = {
                     "source": "EODHD",
                     "count": len(used),
                     "currencies": sorted({c for _, _, c in used}),
+                    "eodhd_implied_yield": eodhd_yield,
                 }
         if (problem := yield_problem(source, s)) is not None:
             problems.append(problem)

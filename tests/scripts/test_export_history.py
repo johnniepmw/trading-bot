@@ -1318,7 +1318,11 @@ def test_the_export_rebuilds_a_marked_series_from_eodhds_dividends(tmp_path: Pat
         accept_problems=True,  # five fake days can't satisfy the yearly dividend check
     )
     source = manifest["funds"]["AAA"]["sources"]["AAA.LSE"]
-    assert source["dividends"] == {"source": "EODHD", "count": 1, "currencies": ["GBP"]}
+    assert {k: v for k, v in source["dividends"].items() if k != "eodhd_implied_yield"} == {
+        "source": "EODHD",
+        "count": 1,
+        "currencies": ["GBP"],
+    }
     assert any("/api/div/AAA.LSE" in u for u in fetched)
     first = (tmp_path / "out" / "dev" / "AAA.csv").read_text().splitlines()[1].split(",")
     assert round(float(first[2]), 6) == round(100.0 * (1 - 1.01 / 101.0), 6)
@@ -1340,3 +1344,80 @@ def test_iwdp_is_rebuilt_from_eodhds_dividends_and_nothing_else_is() -> None:
     marked = {f.ticker for f in ex.load_universe()[0] if f.primary.dividends}
     marked |= {p.yahoo for f in ex.load_universe()[0] for p in f.proxies if p.dividends}
     assert marked == {"IWDP"}
+
+
+def test_the_yield_checks_read_the_rebuilt_series_not_eodhds(tmp_path: Path) -> None:
+    # EODHD's own adjustment: 0.01% in 2023, under the distributing floor (0.05%); the rebuilt
+    # series adds a 1% dividend, so only a check on EODHD's series would say "no dividends"
+    adj = [c * 0.9999 for c in CLOSES[:2]] + CLOSES[2:]
+    p = gbx_pages(divs([(DAYS[2], 0.0101, "GBP")])) | {"AAA.LSE": eodhd(DAYS, CLOSES, adj=adj)}
+    manifest = ex.export(
+        [DIV_FUND], date(2023, 1, 1), tmp_path / "out", opener(p), TODAY, eodhd_key=KEY, accept_problems=True
+    )
+    assert not [x for x in manifest["problems"] if "shows no dividends" in x]
+    source = manifest["funds"]["AAA"]["sources"]["AAA.LSE"]
+    step = 1.01 / (CLOSES[1] * 0.9999)  # on EODHD's adjusted close the day before
+    assert source["yearly_yield"][2023] == pytest.approx((1 / 0.9999) / (1 - step) - 1)
+    years = (DAYS[-1] - DAYS[0]).days / 365.25
+    assert source["implied_yield"] == pytest.approx((1 / (0.9999 * (1 - step))) ** (1 / years) - 1)
+    assert source["dividends"]["eodhd_implied_yield"] == pytest.approx((1 / 0.9999) ** (1 / years) - 1)
+
+
+def series_with_opens() -> object:
+    return ex.Series("AAA.LSE", "GBX", [ex.Bar(d, c - 1, c) for d, c in zip(DAYS, CLOSES, strict=True)])
+
+
+def test_opens_are_scaled_with_their_closes() -> None:
+    s = ex.with_dividends(series_with_opens(), [(DAYS[2], 0.0101, "GBP")], fx=None)
+    assert round(s.bars[0].open, 9) == round(99.0 * (1 - 1.01 / 101.0), 9)
+    assert s.bars[2].open == 101.0
+
+
+def test_an_ex_date_on_a_non_session_day_scales_the_sessions_before_it() -> None:
+    s = ex.with_dividends(series_with_opens(), [(date(2023, 1, 2), 0.0102, "GBP")], fx=None)
+    # 2023-01-02 has no bar: the base is 2023-01-01's close (102p); 2023-01-03 is untouched
+    assert round(s.bars[2].close, 9) == round(102.0 * (1 - 1.02 / 102.0), 9)
+    assert s.bars[3].close == 103.0
+
+
+def test_the_latest_rate_on_or_before_the_ex_date_converts_a_dollar_dividend() -> None:
+    fx = {DAYS[0]: 2.0, DAYS[1]: 1.25, DAYS[3]: 3.0}
+    s = ex.with_dividends(series_with_opens(), [(DAYS[2], 0.0125, "USD")], fx=fx)
+    assert round(s.bars[1].close, 9) == round(101.0 * (1 - 1.0 / 101.0), 9)  # 1.25 on 2022-12-30
+
+
+def _pay(pence: float) -> object:
+    bars = [ex.Bar(d, 100.0, 100.0) for d in DAYS[:3]]
+    return ex.with_dividends(ex.Series("AAA.LSE", "GBX", bars), [(DAYS[2], pence / 100, "GBP")], fx=None)
+
+
+def test_a_payment_of_exactly_5_percent_of_the_close_before_it_is_accepted() -> None:
+    assert _pay(5.0).bars[0].close == pytest.approx(95.0)
+
+
+def test_a_payment_over_5_percent_of_the_close_before_it_is_refused() -> None:
+    with pytest.raises(ex.ExportError, match="unit error"):
+        _pay(5.06)
+
+
+def test_duplicate_dividends_refuse_and_zero_ones_are_skipped() -> None:
+    twice = divs([(DAYS[2], 0.01, "GBP"), (DAYS[2], 0.01, "GBP")])
+    with pytest.raises(ex.ExportError, match="two dividends on 2023-01-01"):
+        ex.fetch_eodhd_dividends("AAA.LSE", KEY, opener({"div:AAA.LSE": twice}), TODAY)
+    zero = divs([(DAYS[2], 0.0, "GBP"), (DAYS[3], 0.01, "GBP")])
+    assert ex.fetch_eodhd_dividends("AAA.LSE", KEY, opener({"div:AAA.LSE": zero}), TODAY) == [
+        (DAYS[3], 0.01, "GBP")
+    ]
+
+
+def test_a_huge_dividend_number_is_an_export_error_without_the_key() -> None:
+    body = b'[{"date": "2023-01-01", "value": 1' + b"0" * 400 + b', "currency": "GBP"}]'
+    with pytest.raises(ex.ExportError) as raised:
+        ex.fetch_eodhd_dividends("AAA.LSE", KEY, opener({"div:AAA.LSE": body}), TODAY)
+    assert KEY not in str(raised.value)
+
+
+@pytest.mark.parametrize("raw", [{"dividends": "yahoo", "eodhd": "AAA.LSE"}, {"dividends": "eodhd"}])
+def test_the_universe_refuses_a_bad_dividends_value(raw: dict[str, str]) -> None:
+    with pytest.raises(ex.ExportError, match="dividends"):
+        ex._source({"yahoo": "AAA.L", "distributing": True} | raw)
