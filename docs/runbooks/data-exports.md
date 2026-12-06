@@ -44,6 +44,9 @@ browser tab doesn't stop a long run.
    `--accept-problems`. A few EODHD opens far from their closes (seen in older LSE data, handled in
    any year) are replaced by the close and listed under `bad_opens` in the manifest; more than 1%
    of a series, or such a day whose close also jumped over 20%, is a problem to send the agent.
+   IWDP's total return is rebuilt from EODHD's dividend list: its manifest source has a
+   `dividends` entry (count, currencies, EODHD's own implied yield) and an `implied_yield` of
+   roughly 3% a year. A refusal ending "(a unit error?)" stops the export; send it to the agent.
 
 ## 2. Alpaca SPY minute bars: Spec C (free account)
 1. Open a free account at alpaca.markets. A paper-trading account is enough: market-data

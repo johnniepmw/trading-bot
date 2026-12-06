@@ -160,6 +160,9 @@ role = "research"
 yahoo = "IWDP.L"
 eodhd = "IWDP.LSE"
 distributing = true
+# EODHD's adjusted close for IWDP shows no dividends before 2014 and about 1/100 of them after
+# (the owner's 2026-12-06 export: 0.03% a year for a ~3% payer); rebuild from its dividend list
+dividends = "eodhd"
 # No proxy (owner's --list, 2026-12-05, first dates only): RWO, the only global property
 # candidate, starts in 2008, barely before IWDP's 2009 Yahoo start; EODHD's IWDP history (the
 # fund listed in 2006) may start before RWO, and then no splice is possible. IWDP joins on its
