@@ -208,6 +208,11 @@ Shadow runs of Specs A and B start when step 3 lands, whatever the backtests sho
   development export (no network or bucket access from the agent's session). AC1 is checked
   twice: through the old runner's `--replay`, then through step 2's experiment files.
   `research/run_backtest.py` is kept until both pass.
+- 2026-12-06, owner (option A): IWDP's research history starts at its first EODHD dividend
+  in 2014. EODHD lists no IWDP dividends before then, so 2007–2013 would understate property
+  by about 2–3% a year, and no proxy covers those years (RWO failed in `--list`). Step 2's
+  catalogue starts IWDP there, and the property bucket has no history before it. A data
+  choice, not a change to Spec A or ADR-0022.
 - Each new strategy goes in through the plug-in contract. The `optimize` skill rules in
   AGENTS.md still apply.
 
@@ -238,6 +243,10 @@ ceilings beyond what an accepted ADR-0023 adds; ML; running two strategies live 
   catalogue and export changes, SPY (Alpaca) and EUR/USD (Dukascopy) scripts, runbook
   `docs/runbooks/data-exports.md`.
 - 2026-12-05: #98 merged after the owner's `/approve-risk`; the owner-run exports are next.
+- 2026-12-06: step 1 merged (#99); proxies chosen (#100) and export fixes (#101, #103, #104).
+  The owner's export `history-export-2026-12-06-6` is the research data set (IWDP rebuilt
+  from 2014; the problems accepted are in `../completed/2026-12-05-proxy-choice.md`). Waiting
+  on the owner: the 2026-11 export for AC1, the Alpaca and Dukascopy exports.
   Step 1 built ([sub-plan](2026-12-05-step1-strategy-contract.md)): strategy contract,
   registry, trend plug-in, strategy-driven engine with a cost model and cash interest; the old
   engine's full results reproduced on ten synthetic cases.

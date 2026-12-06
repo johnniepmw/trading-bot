@@ -107,3 +107,7 @@ development data only (the hold-out was not opened):
   the adjusted prices run smoothly through both.
 - INXG no dividend in 2021, IEUX in 2007, EQQQ in 2006: plausible (index-linked gilts paid
   almost nothing in 2021) or small.
+- Rerun as `history-export-2026-12-06-6` after #104: only IWDP's files changed. EODHD lists 52
+  IWDP dividends, all from 2014; yearly yields are now 1.8–2.9% from 2014 but still none for
+  2007–2013. Owner's choice (A): IWDP's research history starts at its first dividend in 2014
+  (recorded in the experiment-platform plan's Decisions).
