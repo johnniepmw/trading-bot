@@ -247,6 +247,9 @@ ceilings beyond what an accepted ADR-0023 adds; ML; running two strategies live 
   The owner's export `history-export-2026-12-06-6` is the research data set (IWDP rebuilt
   from 2014; the problems accepted are in `../completed/2026-12-05-proxy-choice.md`). Waiting
   on the owner: the 2026-11 export for AC1, the Alpaca and Dukascopy exports.
-  Step 1 built ([sub-plan](2026-12-05-step1-strategy-contract.md)): strategy contract,
+- 2026-12-08: AC1 through the old runner met: `--replay` of trials 1 and 2 on the owner's
+  2026-11 export (pinned manifest, every file verified) reproduces every figure of both
+  reports. The second half of AC1, through step 2's experiment files, comes with step 2.
+  Step 1 built ([sub-plan](../completed/2026-12-05-step1-strategy-contract.md)): strategy contract,
   registry, trend plug-in, strategy-driven engine with a cost model and cash interest; the old
   engine's full results reproduced on ten synthetic cases.
