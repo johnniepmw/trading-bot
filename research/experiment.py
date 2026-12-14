@@ -212,4 +212,7 @@ def spec_unchanged(experiment: Experiment, root: Path = ROOT) -> bool:
         raise ExperimentError(
             f"can't read {experiment.spec} at {experiment.frozen_at}: {shown.stderr.strip()}"
         )
-    return spec_text(shown.stdout) == spec_text((root / experiment.spec).read_text())
+    current = root / experiment.spec
+    if not current.is_file():
+        raise ExperimentError(f"the spec {experiment.spec} is missing (moved or deleted)")
+    return spec_text(shown.stdout) == spec_text(current.read_text())

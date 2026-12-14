@@ -471,6 +471,19 @@ def _commit(root: Path = ROOT) -> str:
     return out.stdout.strip() or "unknown"
 
 
+def append_log(path: Path, existing: str, rows: str) -> None:
+    """Append the rows; a new log gets the header, and a last row never joins the first new one."""
+    if not existing:
+        existing = (
+            "| trial | config | costs | params | per-day sharpe | days | note "
+            "| experiment | pool | cash | hash |\n"
+            "|---|---|---|---|---|---|---|---|---|---|---|\n"
+        )
+        path.write_text(existing)
+    with path.open("a") as log:
+        log.write(("" if existing.endswith("\n") else "\n") + rows)
+
+
 def usage_error(args: argparse.Namespace) -> str:
     """Why these arguments can't start a run, or "" if they can."""
     reason = args.rerun_reason
@@ -540,7 +553,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0911 - each refu
     except (RunError, catalogue.CatalogueError) as error:
         return refuse(str(error))
     except KeyError as error:
-        return refuse(f"the manifest lacks a field: {error}")
+        return refuse(f"the export lacks a field (manifest entry or CSV column): {error}")
     outcome = evaluate(e, data, cat, prior_gate=prior_gate, prior_all=prior_all)
     base = outcome.evaluation.base
     pinned_days = e.pins.get("return_days")
@@ -567,14 +580,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0911 - each refu
         print(f"replay ({verdict}): report written to {args.report}")
         return 0
     args.report.write_text(text)  # the report first: a failure here logs nothing
-    if not existing:
-        args.trial_log.write_text(
-            "| trial | config | costs | params | per-day sharpe | days | note "
-            "| experiment | pool | cash | hash |\n"
-            "|---|---|---|---|---|---|---|---|---|---|---|\n"
-        )
-    with args.trial_log.open("a") as log:
-        log.write(log_lines(e, cat, list(outcome.runs.values()), args.rerun_reason))
+    append_log(args.trial_log, existing, log_lines(e, cat, list(outcome.runs.values()), args.rerun_reason))
     print(f"{verdict}: report written to {args.report}")
     return 0
 

@@ -55,7 +55,7 @@ contracts in `.importlinter`):
 6. `research` is analysed too (`root_packages`); 7 keeps it off the order path (no
    `execution`, brokers, `app` or `ApprovedOrder`), and the `ApprovedOrder` scan covers it.
    One edge is exempt (owner, 2026-11-29): the backtest runner `research/run_backtest.py`
-   (and its successor `research/run_experiment.py`, pending the owner) drives `tradingbot.backtest.engine`, whose simulator reaches `ApprovedOrder` only through
+   (and, owner 2026-12-14, its successor `research/run_experiment.py`) drives `tradingbot.backtest.engine`, whose simulator reaches `ApprovedOrder` only through
    `risk.review` inside it.
 
 Contracts live in `.importlinter` (high risk; `make arch` names the file so no other

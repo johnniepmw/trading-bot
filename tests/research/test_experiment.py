@@ -142,6 +142,12 @@ def test_results_appended_to_a_spec_frozen_without_any_leave_it_unchanged() -> N
     assert exp.spec_text(frozen + "\n## Results: dev\nNO-GO\n") == exp.spec_text(frozen)
 
 
+def test_a_missing_spec_file_is_refused(tmp_path: Path) -> None:
+    e = exp.load(edited(tmp_path, r'^spec = ".*"', 'spec = "docs/strategies/no-such-spec.md"'))
+    with pytest.raises(exp.ExperimentError, match="no-such-spec"):
+        exp.spec_unchanged(e)
+
+
 def test_a_rule_edit_changes_the_frozen_text() -> None:
     assert exp.spec_text(SPEC.replace("hold 4", "hold 5")) != exp.spec_text(SPEC)
 

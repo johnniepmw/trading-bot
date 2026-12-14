@@ -112,3 +112,7 @@ and 2, written as experiment files, replay with every figure of their 2026-11-29
   `test_results_appended_to_a_spec_frozen_without_any_leave_it_unchanged`. Checked: both specs'
   text above their results is unchanged since fbe1461 and a236bcf. The unreachable claim branch
   is gone until `profit-first` needs it.
+- 2026-12-14: the owner approved the PR's decision (`/approve-risk` on #111), so contract 7
+  now exempts `research.run_experiment -> tradingbot.backtest.engine` too; `make arch` keeps all
+  12 contracts. Agent-review's minor points fixed: reruns count their own runs, export-field and
+  missing-spec errors refuse cleanly, a log without a final newline gets rows on their own lines.

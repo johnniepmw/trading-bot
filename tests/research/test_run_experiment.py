@@ -368,3 +368,13 @@ def test_a_new_experiment_does_not_claim_trial_1s_legacy_rows() -> None:
     log = "| h |\n|---|\n| base | c | 2x | {} | 0.1 | 5 |  |\n"
     other = replace(exp.load(TRIAL_1), id="spec-a")
     assert rx._mine(other, rx.read_log(log)) == []
+
+
+@pytest.mark.usefixtures("quiet")
+def test_a_log_without_a_final_newline_gets_its_rows_on_their_own_lines(export: Path, tmp_path: Path) -> None:
+    path = experiment_file(tmp_path)
+    assert run_main(path, export, tmp_path) == 0
+    log = tmp_path / "log.md"
+    log.write_text(log.read_text().rstrip("\n"))
+    assert run_main(path, export, tmp_path, "--rerun-reason", "a fixed bug") == 0
+    assert all(line.count("|") in {8, 12} for line in log.read_text().splitlines()[2:])

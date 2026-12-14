@@ -157,8 +157,12 @@ forbidden_modules =
 # Owner decision, 2026-11-29: the 8b runner drives the backtest engine, which reaches
 # ApprovedOrder only through risk.review inside its own simulator. This one edge is exempt;
 # every other research module still can't reach the order path.
+# Owner decision, 2026-12-14 (PR #111): its successor, the experiment runner, drives the
+# same engine; both edges go when run_backtest is deleted and the engine stops reaching
+# ApprovedOrder (docs/exec-plans/tech-debt.md).
 ignore_imports =
     research.run_backtest -> tradingbot.backtest.engine
+    research.run_experiment -> tradingbot.backtest.engine
 
 [importlinter:contract:report-pure]
 name = 8. report builds from figures it is given: no I/O, no ledger, broker, execution or app
