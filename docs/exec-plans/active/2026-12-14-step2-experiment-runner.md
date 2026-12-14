@@ -67,6 +67,12 @@ and 2, written as experiment files, replay with every figure of their 2026-11-29
   the owner decides; both exemptions go when the old runner is deleted and the engine stops
   reaching `ApprovedOrder` (tech debt).
 
+- **Frozen text** is from the spec's first `## ` heading to its first `## Results`: the title and
+  status lines above the first heading change as a spec moves along, so they don't count.
+- **Criterion 3's tolerance** is now `dd <= fraction * bench + 1e-9` (was `3dd <= 2b + 1e-9`);
+  the difference is far below any reported precision and changed no figure in the replay.
+- **Fund order** decides cash-limited fills, so trial files pin `funds` in order (S3).
+
 ## Plan
 1. `research/experiment.py`: load and check an experiment file (strategy known to the
    registry, params accepted, universe and pool known, cost levels, gate profile known); the
@@ -81,11 +87,24 @@ and 2, written as experiment files, replay with every figure of their 2026-11-29
    the runner's docstring; tech-debt line for deleting the old runner.
 
 ## Progress log
-- 2026-12-14: steps 1–5 built (commits 0374753, 11b06d6). Replay of both trials on the
-  pinned 2026-11 export (manifest `0ccb09ff…6e2f`): both NO-GO as before; `diff` against
-  the 2026-11-29 reports shows only the title, runner, commit and replay-note lines (and
-  trial 2's run names now carry their `t2-` prefix); every figure is identical; the trial
-  log is byte-identical (`cmp`). S1 met. `make check-fast` (1809 tests), integration and
-  `make e2e` (8) pass; `make check` fails only at contract 7 pending the owner's exemption.
+- 2026-12-14: steps 1–5 built (commits 0374753, 11b06d6). `make check-fast` (1809 tests),
+  integration and `make e2e` (8) pass; `make check` fails only at contract 7 pending the
+  owner's exemption.
 - 2026-12-14: step 6, docs: ARCHITECTURE.md, ADR-0021 amendment (benchmarks), tech debt,
   parent progress line.
+- 2026-12-14: reviewer (changes required, 8 blocking) fixed: the engine's `Result` is out of
+  `criteria`, so `make arch` breaks only on the planned edge
+  `research.run_experiment -> tradingbot.backtest.engine`; rerun reasons with `|` or a newline,
+  files outside `experiments/`, ids other than the file name, non-hash `frozen_at` and
+  `[[claim]]` are refused; `pins.funds` pins the fund order; legacy rows belong only to trials
+  1 and 2; the trial log's header has the four new columns; boundary tests for every
+  criterion; tests for the series-start, fund-order, file-set, missing-fund and empty-pool
+  refusals. `make check-fast`: 1829 passed.
+- 2026-12-14: S1 evidence, replay of both trials on the pinned export (manifest
+  `0ccb09ff…6e2f`) at 3462f15: both NO-GO as before; the trial log is byte-identical (`cmp`).
+  `diff` against the 2026-11-29 reports changes only wording lines: the title (trial 1), the
+  replay note, the new "Experiment … frozen at …" line (both specs' text has changed since
+  freezing, so it says so), "all seven funds" → "all 7 funds", the runner commit, the Deflated
+  Sharpe sentence ("this run's 7 configurations and 14 runs" → "this run's (7 configurations at
+  2x costs, 14 runs)"; trial 2 "trial 1's" → "trial-1's"), the lookahead label ("month end" →
+  "decision day") and trial 2's run names gaining `t2-`. No figure, verdict or row result changed.

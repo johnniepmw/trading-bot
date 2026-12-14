@@ -146,7 +146,8 @@ def evaluation_start(e: exp.Experiment, history: Mapping[Instrument, Sequence[Ba
 
 # --- runs ----------------------------------------------------------------------------------
 def config_hash(e: exp.Experiment, spec: exp.RunSpec, costs: str, cash: str) -> str:
-    """Canonical JSON of what decides a run's figures, hashed: equal hashes, equal runs."""
+    """Canonical JSON of the run's configuration, hashed; the data (manifest) and evaluation start
+    are in the report, not the hash, so equal hashes are equal configurations."""
     key = {
         "strategy": e.strategy,
         "params": spec.params,
