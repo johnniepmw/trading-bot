@@ -1,0 +1,274 @@
+"""The experiment runner on synthetic exports (no real market data in the repo, ADR-0014)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from research import catalogue, criteria
+from research import experiment as exp
+from research import run_backtest as rb
+from research import run_experiment as rx
+from tests.research.test_run_backtest import write_export
+
+TRIAL_1 = rx.ROOT / "experiments" / "trial-1.toml"
+TRIAL_2 = rx.ROOT / "experiments" / "trial-2.toml"
+
+
+def experiment_file(folder: Path, source: Path = TRIAL_1, *, samples: int = 50, seed: int = 1) -> Path:
+    """A copy of a trial's file for synthetic data: no pins, a small bootstrap."""
+    text = source.read_text().split("[pins]")[0]
+    text = re.sub(r"samples = \d+", f"samples = {samples}", text)
+    text = re.sub(r"seed = \d+", f"seed = {seed}", text)
+    path = folder / source.name
+    path.write_text(text)
+    return path
+
+
+@pytest.fixture(scope="module")
+def export(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return write_export(tmp_path_factory.mktemp("export"))
+
+
+@pytest.fixture(scope="module")
+def trial_1(tmp_path_factory: pytest.TempPathFactory) -> exp.Experiment:
+    return exp.load(experiment_file(tmp_path_factory.mktemp("experiments")))
+
+
+@pytest.fixture(scope="module")
+def outcome(export: Path, trial_1: exp.Experiment) -> rx.Outcome:
+    cat = catalogue.load()
+    return rx.evaluate(trial_1, rx.load_data(export, trial_1, cat), cat)
+
+
+@pytest.fixture
+def quiet(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A clean tree and an unchanged spec, as a real run requires."""
+    monkeypatch.setattr(rx, "tree_is_clean", lambda: True)
+    monkeypatch.setattr(exp, "spec_unchanged", lambda e: True)
+
+
+def run_main(experiment: Path, export: Path, tmp_path: Path, *extra: str) -> int:
+    return rx.main(
+        [
+            str(experiment),
+            "--data",
+            str(export),
+            "--report",
+            str(tmp_path / "report.md"),
+            "--trial-log",
+            str(tmp_path / "log.md"),
+            *extra,
+        ]
+    )
+
+
+# --- S1: the same figures as the old runner ------------------------------------------------
+def test_trial_1_gives_the_old_runners_figures_on_the_same_export(export: Path, outcome: rx.Outcome) -> None:
+    old = rb.run_all(rb.load_trade_history(export, rb.verify(export)), samples=50, seed=1)
+    old_rows = [(c, f, ok) for c, f, ok in old["gate"].rows][1:]  # the lookahead row's wording changed
+    assert [(r.criterion, r.figures, r.ok) for r in outcome.rows][1:] == old_rows
+    assert outcome.rows[0].ok == old["gate"].rows[0][2]
+    for (name, costs), t in old["trials"].items():
+        new = outcome.runs[(name, costs, "none")]
+        assert (new.days, new.equity) == (t.days, t.equity)
+    assert outcome.evaluation.primary.equity == old["benchmark"]
+    assert outcome.extra["streaks"] == old["streaks"]
+    assert outcome.extra["turnover"] == old["turnover"]
+    assert outcome.extra["risk"] == old["risk"]
+    assert [(w.start, w.end, w.sharpe) for w in outcome.evaluation.windows] == [
+        (w.start, w.end, w.sharpe) for w in old["windows"]
+    ]
+
+
+def test_trial_2_counts_trial_1s_logged_runs_as_the_old_runner_did(export: Path, tmp_path: Path) -> None:
+    folder = tmp_path / "experiments"
+    folder.mkdir()
+    experiment_file(folder, TRIAL_1)
+    e = exp.load(experiment_file(folder, TRIAL_2))
+    log = (rx.ROOT / "research" / "trial-log.md").read_text()
+    gate, every = rx.prior_sharpes(e, rx.read_log(log))
+    assert (gate, every) == rb.prior_sharpes(log, rb.TRIAL_2)
+
+
+def test_the_trial_files_load_and_pin_the_2026_11_export() -> None:
+    for path in (TRIAL_1, TRIAL_2):
+        e = exp.load(path)
+        assert e.pins["manifest_sha256"] == rb.TRIAL_1.manifest_sha256
+        assert e.pins["return_days"] == rb.TRIAL_1.return_days
+        assert [r.params.get("sma_days") for r in e.runs] == [210, 150, 180, 240, 270, 210, 210]
+        assert set(catalogue.load().universe(e.universe)) == rb.SEVEN
+
+
+# --- S2 and S6: refusals and the trial log -------------------------------------------------
+@pytest.mark.usefixtures("quiet")
+def test_a_run_logs_every_run_once_with_its_experiment_pool_cash_and_hash(
+    export: Path, tmp_path: Path
+) -> None:
+    assert run_main(experiment_file(tmp_path), export, tmp_path) == 0
+    lines = (tmp_path / "log.md").read_text().splitlines()[2:]
+    cells = [[c.strip() for c in line.strip("|").split("|")] for line in lines]
+    assert len(cells) == 14
+    assert {(c[7], c[8], c[9]) for c in cells} == {("trial-1", "seen", "none")}
+    assert len({c[10] for c in cells}) == 14
+
+
+@pytest.mark.usefixtures("quiet")
+def test_a_second_run_without_a_reason_is_refused(export: Path, tmp_path: Path) -> None:
+    path = experiment_file(tmp_path)
+    assert run_main(path, export, tmp_path) == 0
+    before = (tmp_path / "log.md").read_text()
+    assert run_main(path, export, tmp_path) == 2
+    assert (tmp_path / "log.md").read_text() == before
+
+
+@pytest.mark.usefixtures("quiet")
+def test_a_replay_writes_the_report_and_logs_nothing(export: Path, tmp_path: Path) -> None:
+    path = experiment_file(tmp_path)
+    assert run_main(path, export, tmp_path) == 0
+    before = (tmp_path / "log.md").read_text()
+    first = (tmp_path / "report.md").read_text()
+    assert run_main(path, export, tmp_path, "--replay") == 0
+    replayed = (tmp_path / "report.md").read_text()
+    assert (tmp_path / "log.md").read_text() == before
+    assert rx.REPLAY_NOTE in replayed
+    assert replayed.replace(f"\n{rx.REPLAY_NOTE}\n", "", 1).replace("\n\n\n", "\n\n", 1) == first
+
+
+@pytest.mark.usefixtures("quiet")
+def test_a_replay_of_an_experiment_with_no_runs_is_refused(export: Path, tmp_path: Path) -> None:
+    assert run_main(experiment_file(tmp_path), export, tmp_path, "--replay") == 2
+
+
+def test_a_changed_spec_is_refused_for_a_new_run(
+    export: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(rx, "tree_is_clean", lambda: True)
+    monkeypatch.setattr(exp, "spec_unchanged", lambda e: False)
+    assert run_main(experiment_file(tmp_path), export, tmp_path) == 1
+    assert "changed since" in capsys.readouterr().err
+    assert not (tmp_path / "log.md").exists()
+
+
+def test_a_changed_spec_is_stated_in_a_replay(
+    export: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rx, "tree_is_clean", lambda: True)
+    monkeypatch.setattr(exp, "spec_unchanged", lambda e: True)
+    path = experiment_file(tmp_path)
+    assert run_main(path, export, tmp_path) == 0
+    monkeypatch.setattr(exp, "spec_unchanged", lambda e: False)
+    assert run_main(path, export, tmp_path, "--replay") == 0
+    assert "its text has changed since" in (tmp_path / "report.md").read_text()
+
+
+@pytest.mark.usefixtures("quiet")
+def test_a_holdout_folder_is_refused(tmp_path: Path) -> None:
+    root = write_export(tmp_path / "data")
+    (root / "holdout").mkdir()
+    assert run_main(experiment_file(tmp_path), root, tmp_path) == 1
+    assert not (tmp_path / "log.md").exists()
+
+
+def test_a_changed_file_is_refused(tmp_path: Path, trial_1: exp.Experiment) -> None:
+    root = write_export(tmp_path)
+    path = root / "dev" / "VWRP.csv"
+    path.write_text(path.read_text().replace("2020-01-01", "2020-01-01 "))
+    with pytest.raises(rx.RunError, match="hash"):
+        rx.load_data(root, trial_1, catalogue.load())
+
+
+def test_a_series_file_is_hash_checked_too(tmp_path: Path, trial_1: exp.Experiment) -> None:
+    root = write_export(tmp_path)
+    (root / "dev" / "series").mkdir()
+    series = root / "dev" / "series" / "BANKRATE.csv"
+    series.write_text("date,value\n2020-01-01,0.75\n")
+    manifest = json.loads((root / "manifest.json").read_text())
+    manifest["series"] = {"BANKRATE": {"dev_sha256": "0" * 64}}
+    (root / "manifest.json").write_text(json.dumps(manifest))
+    with pytest.raises(rx.RunError, match=r"series/BANKRATE\.csv does not match"):
+        rx.load_data(root, trial_1, catalogue.load())
+
+
+def test_a_date_on_or_after_the_hold_out_start_is_refused(tmp_path: Path, trial_1: exp.Experiment) -> None:
+    root = write_export(tmp_path)
+    path = root / "dev" / "VUKE.csv"
+    path.write_text(path.read_text() + "2023-01-03,100.0,100.0,GBP\n")
+    manifest = json.loads((root / "manifest.json").read_text())
+    manifest["funds"]["VUKE"]["dev_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    (root / "manifest.json").write_text(json.dumps(manifest))
+    with pytest.raises(rx.RunError, match="on or after the hold-out start"):
+        rx.load_data(root, trial_1, catalogue.load())
+
+
+def test_another_export_than_the_pinned_one_is_refused(export: Path) -> None:
+    e = exp.load(TRIAL_1)
+    with pytest.raises(rx.RunError, match="pinned to another export"):
+        rx.check_pins(e, rx.load_data(export, e, catalogue.load()))
+
+
+def test_a_pinned_return_day_count_that_differs_is_refused(
+    export: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rx, "tree_is_clean", lambda: True)
+    monkeypatch.setattr(exp, "spec_unchanged", lambda e: True)
+    path = experiment_file(tmp_path)
+    path.write_text(path.read_text() + "[pins]\nreturn_days = 5\n")
+    assert run_main(path, export, tmp_path) == 1
+    assert not (tmp_path / "log.md").exists()
+
+
+def test_the_data_folder_must_be_outside_the_repo(tmp_path: Path) -> None:
+    assert run_main(TRIAL_1, rx.ROOT / "research", tmp_path) == 2
+
+
+def test_local_edits_are_refused(export: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(rx, "tree_is_clean", lambda: False)
+    assert run_main(experiment_file(tmp_path), export, tmp_path) == 2
+
+
+@pytest.mark.usefixtures("quiet")
+def test_trial_2_is_refused_when_trial_1s_runs_are_not_all_logged(export: Path, tmp_path: Path) -> None:
+    folder = tmp_path / "experiments"
+    folder.mkdir()
+    experiment_file(folder, TRIAL_1)
+    assert run_main(experiment_file(folder, TRIAL_2), export, tmp_path) == 1
+
+
+def test_a_legacy_row_counts_by_name_and_a_new_row_by_experiment() -> None:
+    log = (
+        "| trial | config | costs | params | per-day sharpe | days | note |\n|---|\n"
+        "| base | c | 2x | {} | 0.1 | 5 |  |\n"
+        "| base | c | 2x | {} | 0.2 | 5 |  | other | seen | none | h |\n"
+    )
+    e = exp.load(TRIAL_1)
+    assert [r.sharpe for r in rx._mine(e, rx.read_log(log))] == [0.1]
+
+
+def test_a_malformed_trial_log_row_is_refused() -> None:
+    with pytest.raises(rx.RunError, match="malformed"):
+        rx.read_log("| h |\n|---|\n| base | 0.1 |\n")
+
+
+def test_a_hash_changes_with_any_input_that_decides_the_figures() -> None:
+    e = exp.load(TRIAL_1)
+    base = rx.config_hash(e, e.base, "2x", "none")
+    assert base == rx.config_hash(e, e.base, "2x", "none")
+    assert base != rx.config_hash(e, e.base, "1x", "none")
+    assert base != rx.config_hash(e, e.neighbours[0], "2x", "none")
+
+
+def test_the_evaluation_start_is_the_first_month_end_with_enough_closes(
+    export: Path, trial_1: exp.Experiment, outcome: rx.Outcome
+) -> None:
+    history = rx.load_data(export, trial_1, catalogue.load()).history
+    assert outcome.evaluation.base.days[0] == rb.evaluation_start(history)
+
+
+def test_benchmarks_use_the_old_1n(outcome: rx.Outcome) -> None:
+    assert outcome.evaluation.primary.short == "1/N"
+    assert criteria.go(outcome.rows) == rb.Gate([(r.criterion, r.figures, r.ok) for r in outcome.rows]).go

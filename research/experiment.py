@@ -98,7 +98,7 @@ def _run_spec(name: str, raw: dict[str, Any], base: dict[str, Any] | None = None
     return RunSpec(name, label, {**(base or {}), **given})
 
 
-def load(path: Path, cat: catalogue.Catalogue | None = None) -> Experiment:  # noqa: C901, PLR0912 - one check per field
+def load(path: Path, cat: catalogue.Catalogue | None = None) -> Experiment:  # noqa: PLR0912 - one check per field
     try:
         raw = tomllib.loads(path.read_text())
     except (OSError, tomllib.TOMLDecodeError) as error:
@@ -168,7 +168,9 @@ def load(path: Path, cat: catalogue.Catalogue | None = None) -> Experiment:  # n
     if not experiment.cash or set(experiment.cash) - CASH_SETTINGS:
         raise ExperimentError(f"{path}: cash settings are from {sorted(CASH_SETTINGS)}")
     if experiment.gate not in criteria.PROFILES:
-        raise ExperimentError(f"{path}: unknown gate profile {experiment.gate!r}; known: {sorted(criteria.PROFILES)}")
+        raise ExperimentError(
+            f"{path}: unknown gate profile {experiment.gate!r}; known: {sorted(criteria.PROFILES)}"
+        )
     if not experiment.benchmarks or any(b.rebalance not in REBALANCES for b in experiment.benchmarks):
         raise ExperimentError(f"{path}: at least one benchmark; rebalance is one of {sorted(REBALANCES)}")
     order = list(cat.pools)
@@ -192,7 +194,7 @@ def spec_text(text: str) -> str:
 
 def spec_unchanged(experiment: Experiment, root: Path = ROOT) -> bool:
     """The spec's text above "## Results" is the same as at the experiment's frozen commit."""
-    shown = subprocess.run(
+    shown = subprocess.run(  # noqa: S603 - git with the experiment file's own commit and path
         ["git", "show", f"{experiment.frozen_at}:{experiment.spec}"],  # noqa: S607
         capture_output=True,
         text=True,
@@ -200,5 +202,7 @@ def spec_unchanged(experiment: Experiment, root: Path = ROOT) -> bool:
         cwd=root,
     )
     if shown.returncode != 0:
-        raise ExperimentError(f"can't read {experiment.spec} at {experiment.frozen_at}: {shown.stderr.strip()}")
+        raise ExperimentError(
+            f"can't read {experiment.spec} at {experiment.frozen_at}: {shown.stderr.strip()}"
+        )
     return spec_text(shown.stdout) == spec_text((root / experiment.spec).read_text())

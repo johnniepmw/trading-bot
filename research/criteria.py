@@ -133,7 +133,8 @@ def sharpe_and_deflated_sharpe_above(ev: Evaluation, *, label: str, sharpe: floa
     d_configs, d_runs = deflated_sharpe(ev.base.returns, configs), deflated_sharpe(ev.base.returns, runs)
     ev.figures.update(dsr_configs=d_configs, dsr_runs=d_runs, configurations=len(configs), runs=len(runs))
     figures = (
-        f"Sharpe {s:.2f}; DSR {d_configs:.3f} ({len(configs)} configurations), {d_runs:.3f} ({len(runs)} runs)"
+        f"Sharpe {s:.2f}; DSR {d_configs:.3f} ({len(configs)} configurations), "
+        f"{d_runs:.3f} ({len(runs)} runs)"
     )
     return Row(label, figures, s > sharpe and d_configs > dsr and d_runs > dsr)
 
@@ -248,11 +249,14 @@ def go(rows: Sequence[Row]) -> bool:
 # --- benchmarks: frictionless, so a float calculation is exact ------------------------------
 def _gbp_closes(history: Mapping[Instrument, Sequence[Bar]]) -> dict[Instrument, dict[date, float]]:
     return {
-        i: {b.day: float(price_money(i, b.close).to_gbp().amount) for b in bars} for i, bars in history.items()
+        i: {b.day: float(price_money(i, b.close).to_gbp().amount) for b in bars}
+        for i, bars in history.items()
     }
 
 
-def equal_weight_held(history: Mapping[Instrument, Sequence[Bar]], initial: float) -> tuple[list[date], list[float]]:
+def equal_weight_held(
+    history: Mapping[Instrument, Sequence[Bar]], initial: float
+) -> tuple[list[date], list[float]]:
     """1/N bought at the closes of the first day every fund trades, never rebalanced, no costs
     (trials 1 and 2's benchmark: research.validation.buy_and_hold, with its days)."""
     closes = _gbp_closes(history)

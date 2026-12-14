@@ -61,7 +61,9 @@ def load(path: Path = UNIVERSE) -> Catalogue:
             raise CatalogueError(f"universe {name} names a fund twice")
     starts = sorted((date.fromisoformat(str(d)), str(n)) for n, d in raw.get("pools", {}).items())
     if HOLDOUT in {n for _, n in starts} or any(d >= hold_out for d, _ in starts):
-        raise CatalogueError(f"pools end before hold_out_start {hold_out}; the hold-out pool comes from it alone")
+        raise CatalogueError(
+            f"pools end before hold_out_start {hold_out}; the hold-out pool comes from it alone"
+        )
     starts.append((hold_out, HOLDOUT))
     pools = {
         name: Pool(name, start, starts[k + 1][0] if k + 1 < len(starts) else None)

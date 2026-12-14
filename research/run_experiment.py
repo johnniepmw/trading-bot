@@ -76,7 +76,8 @@ def verify(folder: Path, cat: catalogue.Catalogue) -> tuple[dict[str, Any], str]
         raise RunError(f"no readable manifest.json in {folder}") from error
     if manifest.get("hold_out_start") != cat.hold_out_start.isoformat():
         raise RunError(
-            f"manifest hold_out_start {manifest.get('hold_out_start')} is not the catalogue's {cat.hold_out_start}"
+            f"manifest hold_out_start {manifest.get('hold_out_start')} "
+            f"is not the catalogue's {cat.hold_out_start}"
         )
     if (folder / "holdout").exists():
         raise RunError("the folder holds hold-out data: remove holdout/ (it is opened once, later)")
@@ -164,7 +165,9 @@ def _config(e: exp.Experiment, data: Data, costs: str) -> BacktestConfig:
     )
 
 
-def run_one(e: exp.Experiment, data: Data, start: date, spec: exp.RunSpec, costs: str, cash: str) -> Run:  # noqa: PLR0913 - one run's inputs
+def run_one(  # noqa: PLR0913, PLR0917 - one run's inputs
+    e: exp.Experiment, data: Data, start: date, spec: exp.RunSpec, costs: str, cash: str
+) -> Run:
     result = run(data.history, registry.build(e.strategy, spec.params), _config(e, data, costs))
     kept = [(d, float(v)) for d, v in result.equity if d >= start]
     return Run(
@@ -209,7 +212,9 @@ def benchmarks(
     out = {}
     for b in e.benchmarks:
         tickers = set(cat.universe(b.universe))
-        chosen = {i: [x for x in bars if x.day >= start] for i, bars in data.history.items() if i.ticker in tickers}
+        chosen = {
+            i: [x for x in bars if x.day >= start] for i, bars in data.history.items() if i.ticker in tickers
+        }
         if {i.ticker for i in chosen} != tickers:
             raise RunError(f"benchmark {b.key} needs funds outside the experiment's universe")
         days, equity = criteria.equal_weight_held(chosen, float(e.initial_cash))
@@ -248,7 +253,9 @@ def read_log(text: str) -> list[LogRow]:
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
         if len(cells) < LEGACY_CELLS:
             raise RunError(f"a malformed trial-log row: {line[:60]}")
-        rows.append(LogRow(cells[0], cells[2], float(cells[4]), cells[7] if len(cells) > LEGACY_CELLS else ""))
+        rows.append(
+            LogRow(cells[0], cells[2], float(cells[4]), cells[7] if len(cells) > LEGACY_CELLS else "")
+        )
     return rows
 
 
@@ -270,7 +277,8 @@ def prior_sharpes(e: exp.Experiment, rows: Sequence[LogRow]) -> tuple[list[float
         every += [r.sharpe for r in logged]
     if (len(gate), len(every)) != (e.prior_gate_runs, e.prior_runs):
         raise RunError(
-            f"the trial log should hold {e.prior_gate_runs} earlier runs at gate costs and {e.prior_runs} in all "
+            f"the trial log should hold {e.prior_gate_runs} earlier runs at gate costs "
+            f"and {e.prior_runs} in all "
             f"for {list(e.prior)}; found {len(gate)} and {len(every)}"
         )
     return gate, every
@@ -282,7 +290,8 @@ def log_lines(e: exp.Experiment, runs: Sequence[Run], note: str) -> str:
     pool = "+".join(e.pools)
     return "".join(
         f"| {r.name} | {r.label} | {r.costs} | {dict(r.params)} | {per_day_sharpe(r.returns):.6f} | "
-        f"{len(r.returns)} | {note} | {e.id} | {pool} | {r.cash} | {config_hash(e, specs[r.name], r.costs, r.cash)} |\n"
+        f"{len(r.returns)} | {note} | {e.id} | {pool} | {r.cash} | "
+        f"{config_hash(e, specs[r.name], r.costs, r.cash)} |\n"
         for r in runs
     )
 
@@ -351,26 +360,34 @@ def evaluate(
     return Outcome(runs, ev, rows, min(b.day for bars in data.history.values() for b in bars), extra)
 
 
-def report(o: Outcome, e: exp.Experiment, *, manifest_sha: str, commit: str, logged: int, spec_note: str) -> str:  # noqa: PLR0913 - the report's inputs
+def report(  # noqa: PLR0913 - the report's inputs
+    o: Outcome, e: exp.Experiment, *, manifest_sha: str, commit: str, logged: int, spec_note: str
+) -> str:
     ev, base = o.evaluation, o.evaluation.base
     primary = ev.primary
     prior = f"{' and '.join(e.prior)}'s logged runs and " if e.prior else ""
     lines = [
         f"# {e.title}",
         "",
-        f"Experiment `{e.id}` (`experiments/{e.path.name}`), spec `{e.spec}` frozen at {e.frozen_at}{spec_note}.",
+        f"Experiment `{e.id}` (`experiments/{e.path.name}`), spec `{e.spec}` "
+        f"frozen at {e.frozen_at}{spec_note}.",
         f"Series start {o.history_start} (all {o.extra['funds']} funds); evaluation window {base.days[0]} to "
         f"{base.days[-1]} ({summary(base.days, base.equity)['years']:.1f} years); {primary.short} from "
         f"{primary.days[0]}.",
-        f"Runner commit {commit}; manifest SHA-256 {manifest_sha}; bootstrap seed {e.seed}, {e.samples} samples,",
+        f"Runner commit {commit}; manifest SHA-256 {manifest_sha}; "
+        f"bootstrap seed {e.seed}, {e.samples} samples,",
         f"mean block {e.block} days. Starting capital £{e.initial_cash}; cash earns nothing.",
         f"Deflated Sharpe counts {prior}this run's ({ev.figures.get('configurations', 0):.0f} configurations "
-        f"at {ev.gate_costs} costs, {ev.figures.get('runs', 0):.0f} runs); the trial log holds {logged} rows.",
+        f"at {ev.gate_costs} costs, {ev.figures.get('runs', 0):.0f} runs); "
+        f"the trial log holds {logged} rows.",
         "",
         f"## Gate: {'GO (criteria 1-3)' if o.go else 'NO-GO'}",
         "| Criterion | Figures | Result |",
         "|---|---|---|",
-        *[f"| {r.criterion} | {r.figures} | {'pass' if r.ok else 'fail' if r.ok is not None else '—'} |" for r in o.rows],
+        *[
+            f"| {r.criterion} | {r.figures} | {'pass' if r.ok else 'fail' if r.ok is not None else '—'} |"
+            for r in o.rows
+        ],
         "",
         "## Runs",
         "| Trial | Costs | CAGR | Volatility | Sharpe | Max drawdown |",
@@ -379,12 +396,16 @@ def report(o: Outcome, e: exp.Experiment, *, manifest_sha: str, commit: str, log
     for r in o.runs.values():
         s = summary(r.days, r.equity)
         lines.append(
-            f"| {r.name} ({r.label}) | {r.costs} | {s['cagr']:.1%} | {s['volatility']:.1%} | {s['sharpe']:.2f} | "
+            f"| {r.name} ({r.label}) | {r.costs} | {s['cagr']:.1%} | {s['volatility']:.1%} | "
+            f"{s['sharpe']:.2f} | "
             f"{s['max_drawdown']:.1%} |"
         )
     for b in ev.benchmarks.values():
         s = summary(base.days, b.equity)  # over the evaluation window's length, as trials 1 and 2 did
-        lines.append(f"| {b.name} | — | {s['cagr']:.1%} | {s['volatility']:.1%} | {s['sharpe']:.2f} | {s['max_drawdown']:.1%} |")
+        lines.append(
+            f"| {b.name} | — | {s['cagr']:.1%} | {s['volatility']:.1%} | {s['sharpe']:.2f} | "
+            f"{s['max_drawdown']:.1%} |"
+        )
     streaks, risk = o.extra["streaks"], o.extra["risk"]
     yearly, paid = o.extra["turnover"]
     lines += [
@@ -434,15 +455,21 @@ def _commit(root: Path = ROOT) -> str:
     return out.stdout.strip() or "unknown"
 
 
-def main(argv: Sequence[str] | None = None) -> int:  # noqa: C901, PLR0911, PLR0912 - each refusal returns
+def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0911 - each refusal returns
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("experiment", type=Path, help="an experiment file in experiments/")
-    parser.add_argument("--data", type=Path, required=True, help="the verified export folder (outside the repo)")
+    parser.add_argument(
+        "--data", type=Path, required=True, help="the verified export folder (outside the repo)"
+    )
     parser.add_argument("--report", type=Path, required=True, help="where to write the report")
     parser.add_argument("--trial-log", type=Path, default=TRIAL_LOG)
     once = parser.add_mutually_exclusive_group()
-    once.add_argument("--rerun-reason", default="", help="required when this experiment already has logged runs")
-    once.add_argument("--replay", action="store_true", help="rerun a logged experiment to check its figures; logs nothing")
+    once.add_argument(
+        "--rerun-reason", default="", help="required when this experiment already has logged runs"
+    )
+    once.add_argument(
+        "--replay", action="store_true", help="rerun a logged experiment to check its figures; logs nothing"
+    )
     args = parser.parse_args(argv)
 
     def refuse(message: str, code: int = 1) -> int:
@@ -452,7 +479,11 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: C901, PLR0911, PLR0
     if args.data.resolve().is_relative_to(ROOT):
         return refuse("the data folder is inside the repository: keep it outside (the vendors' terms)", 2)
     if not tree_is_clean():
-        return refuse("src/, research/ or experiments/ has local edits: commit them first, so the report names the code", 2)
+        return refuse(
+            "src/, research/ or experiments/ has local edits: "
+            "commit them first, so the report names the code",
+            2,
+        )
     if not args.report.parent.is_dir():
         return refuse(f"no folder for the report: {args.report.parent}", 2)
     try:
@@ -462,7 +493,9 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: C901, PLR0911, PLR0
     except (exp.ExperimentError, catalogue.CatalogueError) as error:
         return refuse(str(error))
     if not unchanged and not args.replay:
-        return refuse(f"{e.spec} changed since {e.frozen_at}: a changed spec is a new experiment id and a new trial")
+        return refuse(
+            f"{e.spec} changed since {e.frozen_at}: a changed spec is a new experiment id and a new trial"
+        )
     existing = args.trial_log.read_text() if args.trial_log.exists() else ""
     try:
         rows = read_log(existing)
@@ -484,7 +517,11 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: C901, PLR0911, PLR0
     pinned_days = e.pins.get("return_days")
     if pinned_days is not None and len(base.returns) != pinned_days:
         return refuse(f"{len(base.returns)} return days, not the pinned {pinned_days}")
-    note = "" if unchanged else f" (its text has changed since: {e.spec} differs from {e.frozen_at} above its results)"
+    note = (
+        ""
+        if unchanged
+        else f" (its text has changed since: {e.spec} differs from {e.frozen_at} above its results)"
+    )
     text = report(
         outcome,
         e,
@@ -503,7 +540,8 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: C901, PLR0911, PLR0
     args.report.write_text(text)  # the report first: a failure here logs nothing
     if not existing:
         args.trial_log.write_text(
-            "| trial | config | costs | params | per-day sharpe | days | note | experiment | pool | cash | hash |\n"
+            "| trial | config | costs | params | per-day sharpe | days | note "
+            "| experiment | pool | cash | hash |\n"
             "|---|---|---|---|---|---|---|---|---|---|---|\n"
         )
     with args.trial_log.open("a") as log:
