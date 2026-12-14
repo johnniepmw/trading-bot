@@ -27,7 +27,10 @@ with a registry; a generic daily engine with a per-instrument cost model and int
 cash; a fund catalogue with named universes and data pools; an experiment runner with a
 library of gate criteria that refuses changed specs; a live cycle and ledger that run any
 registered strategy and can shadow others without orders; and a separate intraday research
-harness that reuses the costs, trial log, gate and reports. Benchmarks are strategies too.
+harness that reuses the costs, trial log, gate and reports. Benchmarks are strategies too
+(amended 2026-12-14: benchmarks are pure research functions, named and chosen by the
+experiment file; they pay no costs, so a frictionless calculation is exact and the old 1/N
+figure replays; one that must trade live can still become a plug-in).
 Details and acceptance criteria are in the plan.
 
 ## Consequences

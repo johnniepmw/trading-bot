@@ -188,3 +188,20 @@ eodhd = "CMOP.LSE"
 distributing = false
 # chosen by the owner from --list first dates only, 2026-12-05 (Spec A table; UK-listed first)
 proxies = [{ yahoo = "DBC", eodhd = "DBC.US", distributing = "irregular" }]   # USD, from 2006
+
+# Named universes and data pools (experiment platform step 2, ADR-0021). An experiment file
+# in experiments/ names one universe and the pools its data may come from; the experiment
+# runner refuses a universe naming a fund that isn't above. Pools are date ranges: `untouched`
+# was used by no trial, `seen` by trials 1 and 2, and `holdout` is read only with the
+# runner's one-look flag. Each pool runs from `start` (inclusive) to the next pool's start.
+[universes]
+v1-seven = ["VWRP", "VUKE", "EMIM", "IGLT", "VAGP", "INXG", "SGLN"]   # trend, and ADR-0022's 1/N-7
+rotation-15 = [
+    "VUSA", "EQQQ", "VERX", "VUKE", "VMID", "VJPN", "VAPX", "EMIM",
+    "IWDP", "IGLT", "INXG", "SLXX", "VAGP", "SGLN", "CMOP",
+]   # Spec A's buckets (docs/strategies/etf-rotation.md)
+tom-four = ["VUSA", "VERX", "VUKE", "EMIM"]   # Spec B's equity sleeve (turn-of-month.md)
+
+[pools]
+untouched = "1990-01-01"
+seen = "2014-06-09"

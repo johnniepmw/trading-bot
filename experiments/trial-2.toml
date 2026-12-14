@@ -1,0 +1,85 @@
+# development data, strategy trial 2 as an experiment file (ADR-0021). It replays the logged runs of
+# docs/strategies/trend-quarterly.md; a new run of it would be refused (its runs are logged; a rerun is a new trial).
+id = "trial-2"
+title = "Backtest results: development data, strategy trial 2"
+spec = "docs/strategies/trend-quarterly.md"
+frozen_at = "a236bcf"   # the runner commit the trial ran at
+log_prefix = "t2-"
+strategy = "trend"
+universe = "v1-seven"
+pools = ["seen"]
+common_start = true   # gate interpretation 1: every series from 2014-06-09
+evaluation_start = 2015-07-31   # pinned: trial 1's evaluation start
+initial_cash = "1000"
+quantity_step = "0.001"
+costs = { "2x" = "0.0030", "1x" = "0.0015" }   # per side; the first is the gate's
+cash = ["none"]   # Trading 212 paid no interest before 2023
+gate = "trend-v1"
+reference = "trial 1 (monthly): turnover 224% of equity a year; costs £55.60 in all"
+conditions = """
+Conditions: the universe was chosen in 2026 from funds still trading (survivorship); 1/N pays
+no costs and never rebalances; the VAGP proxy is a once-a-day fund price (open equals close);
+the bootstrap's horizon is the evaluation window's length. Lookahead and corporate actions are
+also covered by the engine's tests (tests/backtest/test_engine.py). Each trial runs from the series
+start, so shorter averages may hold positions (and have paid for them) on the evaluation start,
+while the 270-day average starts in cash; the statistics all start there.
+"""
+
+[deflated_sharpe]   # trial 1's logged runs (trend-quarterly.md, gate reading 4)
+prior = ["trial-1"]
+prior_gate_runs = 7
+prior_runs = 14
+
+[params]
+label = "sma210-vol10-q"
+sma_days = 210
+vol_target = 0.10
+signal_months = [3, 6, 9, 12]
+
+[neighbours.sma150]
+label = "sma150-vol10-q"
+sma_days = 150
+vol_target = 0.1
+
+[neighbours.sma180]
+label = "sma180-vol10-q"
+sma_days = 180
+vol_target = 0.1
+
+[neighbours.sma240]
+label = "sma240-vol10-q"
+sma_days = 240
+vol_target = 0.1
+
+[neighbours.sma270]
+label = "sma270-vol10-q"
+sma_days = 270
+vol_target = 0.1
+
+[neighbours.vol5]
+label = "sma210-vol5-q"
+sma_days = 210
+vol_target = 0.05
+
+[neighbours.vol15]
+label = "sma210-vol15-q"
+sma_days = 210
+vol_target = 0.15
+
+[benchmarks.1n]
+name = "1/N buy-and-hold (no costs, never rebalanced)"
+short = "1/N"
+universe = "v1-seven"
+rebalance = "never"
+
+[bootstrap]
+seed = 20261129
+samples = 5000
+block = 20
+
+[pins]   # the owner's 2026-11 export (docs/strategies/results/2026-11-29-*.md)
+manifest_sha256 = "0ccb09ff4b59279a0e52d4886007cdc4076ce5cadb4ed6e5b47dda7a4b0e6e2f"
+funds = ["VWRP", "VUKE", "EMIM", "IGLT", "VAGP", "INXG", "SGLN"]  # in the engine's order
+series_start = 2014-06-09
+return_days = 1878
+

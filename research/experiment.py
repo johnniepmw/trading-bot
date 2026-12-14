@@ -1,0 +1,218 @@
+"""Experiment files (`experiments/*.toml`, ADR-0021): what one experiment runs, read and checked.
+
+An experiment names the spec it tests and the commit at which that spec was frozen, a
+registered strategy with base params and neighbours (param overrides), a catalogue universe
+and data pools, cost levels (the first is the gate's), cash settings (the first is the base
+case), benchmarks, and a gate profile. `research/run_experiment.py` runs it.
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+import tomllib
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+from research import catalogue, criteria
+from tradingbot.strategy import registry
+
+ROOT = Path(__file__).resolve().parents[1]
+EXPERIMENTS = ROOT / "experiments"
+CASH_SETTINGS = frozenset({"none"})  # interest on cash (ADR-0022) arrives with the profit-first slice
+REBALANCES = frozenset({"never"})  # yearly 1/N (ADR-0022) arrives with the profit-first slice
+RESULTS_HEADING = "## Results"
+
+
+class ExperimentError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class RunSpec:
+    """One configuration: the base or a neighbour."""
+
+    name: str  # "base", "sma150", ...
+    label: str  # the config's short name in reports and the trial log ("sma210-vol10")
+    params: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class Benchmark:
+    key: str
+    name: str  # as the report's table shows it
+    short: str  # as the gate's figures show it
+    universe: str
+    rebalance: str  # "never": bought at the first common close; "january": yearly, funds join
+
+
+@dataclass(frozen=True)
+class Experiment:
+    id: str
+    path: Path
+    title: str
+    spec: str  # repo-relative path of the spec doc
+    frozen_at: str  # commit at which the spec's text above "## Results" was frozen
+    log_prefix: str  # prefix of this experiment's names in the trial log
+    strategy: str
+    base: RunSpec
+    neighbours: tuple[RunSpec, ...]
+    universe: str
+    pools: tuple[str, ...]  # consecutive, oldest first: one continuous window
+    common_start: bool  # trim every series to the first day all funds have
+    evaluation_start: date | None
+    evaluation_closes: int | None  # else: the first month end with this many closes for every fund
+    initial_cash: Decimal
+    quantity_step: Decimal
+    costs: dict[str, Decimal]  # level -> cost per side; the first is the gate's
+    cash: tuple[str, ...]  # the first is the base case
+    benchmarks: tuple[Benchmark, ...]
+    gate: str
+    claim: tuple[dict[str, Any], ...]
+    prior: tuple[str, ...]  # earlier experiments counted in the Deflated Sharpe
+    prior_gate_runs: int
+    prior_runs: int
+    seed: int
+    samples: int
+    block: int
+    pins: dict[str, Any] = field(default_factory=dict)
+    conditions: str = ""
+    reference: str = ""
+
+    @property
+    def gate_costs(self) -> str:
+        return next(iter(self.costs))
+
+    @property
+    def runs(self) -> tuple[RunSpec, ...]:
+        return (self.base, *self.neighbours)
+
+
+def _run_spec(name: str, raw: dict[str, Any], base: dict[str, Any] | None = None) -> RunSpec:
+    given = dict(raw)
+    label = given.pop("label", None)
+    if not isinstance(label, str) or not label:
+        raise ExperimentError(f"{name}: a label is required")
+    return RunSpec(name, label, {**(base or {}), **given})
+
+
+def load(path: Path, cat: catalogue.Catalogue | None = None) -> Experiment:  # noqa: PLR0912 - one check per field
+    try:
+        raw = tomllib.loads(path.read_text())
+    except (OSError, tomllib.TOMLDecodeError) as error:
+        raise ExperimentError(f"{path}: not a readable experiment file ({error})") from None
+    cat = cat or catalogue.load()
+    try:
+        base = _run_spec("base", raw["params"])
+        neighbours = tuple(_run_spec(n, p, base.params) for n, p in raw.get("neighbours", {}).items())
+        costs = {str(k): Decimal(str(v)) for k, v in raw["costs"].items()}
+        dsr = raw.get("deflated_sharpe", {})
+        boot = raw["bootstrap"]
+        start = raw["evaluation_start"]
+        experiment = Experiment(
+            id=str(raw["id"]),
+            path=path,
+            title=str(raw["title"]),
+            spec=str(raw["spec"]),
+            frozen_at=str(raw["frozen_at"]),
+            log_prefix=str(raw.get("log_prefix", "")),
+            strategy=str(raw["strategy"]),
+            base=base,
+            neighbours=neighbours,
+            universe=str(raw["universe"]),
+            pools=tuple(str(p) for p in raw["pools"]),
+            common_start=bool(raw.get("common_start", False)),
+            evaluation_start=start if isinstance(start, date) else None,
+            evaluation_closes=int(start["closes"]) if isinstance(start, dict) else None,
+            initial_cash=Decimal(str(raw["initial_cash"])),
+            quantity_step=Decimal(str(raw["quantity_step"])),
+            costs=costs,
+            cash=tuple(str(c) for c in raw["cash"]),
+            benchmarks=tuple(
+                Benchmark(
+                    str(k), str(b["name"]), str(b.get("short", k)), str(b["universe"]), str(b["rebalance"])
+                )
+                for k, b in raw["benchmarks"].items()
+            ),
+            gate=str(raw["gate"]),
+            claim=tuple(dict(c) for c in raw.get("claim", [])),
+            prior=tuple(str(p) for p in dsr.get("prior", [])),
+            prior_gate_runs=int(dsr.get("prior_gate_runs", 0)),
+            prior_runs=int(dsr.get("prior_runs", 0)),
+            seed=int(boot["seed"]),
+            samples=int(boot["samples"]),
+            block=int(boot["block"]),
+            pins=dict(raw.get("pins", {})),
+            conditions=str(raw.get("conditions", "")).strip(),
+            reference=str(raw.get("reference", "")),
+        )
+    except (KeyError, TypeError, ValueError, ArithmeticError) as error:
+        raise ExperimentError(f"{path}: missing or malformed field ({error!r})") from None
+    if experiment.evaluation_start is None and experiment.evaluation_closes is None:
+        raise ExperimentError(f"{path}: evaluation_start is a date or {{ closes = N }}")
+    try:
+        for run in experiment.runs:
+            registry.build(experiment.strategy, run.params)
+        for name in (experiment.universe, *(b.universe for b in experiment.benchmarks)):
+            cat.universe(name)
+        for pool in experiment.pools:
+            cat.pool(pool)
+    except (KeyError, ValueError, TypeError, catalogue.CatalogueError) as error:
+        raise ExperimentError(f"{path}: {error}") from None
+    if catalogue.HOLDOUT in experiment.pools:
+        raise ExperimentError(f"{path}: the hold-out is read only by the one-look flag, never as a pool")
+    if not costs or any(not (c.is_finite() and 0 <= c < 1) for c in costs.values()):
+        raise ExperimentError(f"{path}: costs are fractions per side in [0, 1), at least one level")
+    if not experiment.cash or set(experiment.cash) - CASH_SETTINGS:
+        raise ExperimentError(f"{path}: cash settings are from {sorted(CASH_SETTINGS)}")
+    if experiment.gate not in criteria.PROFILES:
+        raise ExperimentError(
+            f"{path}: unknown gate profile {experiment.gate!r}; known: {sorted(criteria.PROFILES)}"
+        )
+    if not experiment.benchmarks or any(b.rebalance not in REBALANCES for b in experiment.benchmarks):
+        raise ExperimentError(f"{path}: at least one benchmark; rebalance is one of {sorted(REBALANCES)}")
+    order = list(cat.pools)
+    at = [order.index(p) for p in experiment.pools]
+    if not at or at != list(range(at[0], at[0] + len(at))):
+        raise ExperimentError(f"{path}: pools must be consecutive and in date order ({order})")
+    if len({r.name for r in experiment.runs}) != len(experiment.runs):
+        raise ExperimentError(f"{path}: run names must differ")
+    if experiment.id != path.stem:
+        raise ExperimentError(f"{path}: the id must be the file's name ({path.stem})")
+    if not re.fullmatch(r"[0-9a-f]{7,40}", experiment.frozen_at):
+        raise ExperimentError(f"{path}: frozen_at is a commit hash")
+    if experiment.claim:
+        raise ExperimentError(f"{path}: no profile uses a [[claim]] yet (profit-first is a later slice)")
+    return experiment
+
+
+def spec_text(text: str) -> str:
+    """A spec's frozen part: from its first `## ` heading up to its first results heading. The
+    title and the status lines above the first heading change as a spec moves along (approved,
+    run, results), so they don't count."""
+    lines = text.splitlines(keepends=True)
+    first = next((k for k, line in enumerate(lines) if line.startswith("## ")), len(lines))
+    cut = next((k for k, line in enumerate(lines) if line.startswith(RESULTS_HEADING)), len(lines))
+    return "".join(lines[first:cut]).rstrip()  # the blank line before a later results heading
+
+
+def spec_unchanged(experiment: Experiment, root: Path = ROOT) -> bool:
+    """The spec's text above "## Results" is the same as at the experiment's frozen commit."""
+    shown = subprocess.run(  # noqa: S603 - git with the experiment file's own commit and path
+        ["git", "show", f"{experiment.frozen_at}:{experiment.spec}"],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=root,
+    )
+    if shown.returncode != 0:
+        raise ExperimentError(
+            f"can't read {experiment.spec} at {experiment.frozen_at}: {shown.stderr.strip()}"
+        )
+    current = root / experiment.spec
+    if not current.is_file():
+        raise ExperimentError(f"the spec {experiment.spec} is missing (moved or deleted)")
+    return spec_text(shown.stdout) == spec_text(current.read_text())
