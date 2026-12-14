@@ -269,6 +269,7 @@ ceilings beyond what an accepted ADR-0023 adds; ML; running two strategies live 
   retries in a few days; Spec D is last in the order of work, so nothing waits on it. If the
   block stays, a different source changes frozen Spec D's data section, so the owner decides
   (candidate: OANDA's v20 candles API, 1-minute bid and ask, free practice account).
-- 2026-12-14: step 2's thin slice built ([sub-plan](2026-12-14-step2-experiment-runner.md)):
+- 2026-12-14: step 2's thin slice built ([sub-plan](../completed/2026-12-14-step2-experiment-runner.md)):
   experiment files, catalogue, criteria (`trend-v1`) and `run_experiment.py`; trials 1 and 2
   replay with every figure identical. Profit-first, cash interest and the hold-out look follow.
+- 2026-12-14: step 2's thin slice merged (#111); its sub-plan moved to completed.

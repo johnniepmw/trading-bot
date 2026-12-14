@@ -1,8 +1,8 @@
 # Experiment platform step 2: experiment files, the runner and the criteria library
 
-- **Status**: active
-- **Parent**: [experiment platform plan](2026-12-04-experiment-platform.md), Order of work step 2
-- **Branch / PR**: claude/platform-step2-* / (this PR)
+- **Status**: shipped (thin slice; #111 merged 2026-12-14)
+- **Parent**: [experiment platform plan](../active/2026-12-04-experiment-platform.md), Order of work step 2
+- **Branch / PR**: claude/platform-step2-1797233594 / #111
 - **Risk class**: high: `research/universe.toml` gains the named universes and pools (a
   risk path); everything else is standard (`research/`, `experiments/`, tests, docs)
 - **Started**: 2026-12-14
@@ -116,3 +116,15 @@ and 2, written as experiment files, replay with every figure of their 2026-11-29
   now exempts `research.run_experiment -> tradingbot.backtest.engine` too; `make arch` keeps all
   12 contracts. Agent-review's minor points fixed: reruns count their own runs, export-field and
   missing-spec errors refuse cleanly, a log without a final newline gets rows on their own lines.
+
+## Outcome
+Trials 1 and 2 run as experiment files through `research/run_experiment.py` and replay with
+every figure of their 2026-11-29 reports; the trial log is unchanged. S1–S6 met (evidence
+above and in #111). The owner approved the second contract-7 exemption on #111. Later slices
+(profit-first, cash interest, the hold-out look) are in the parent plan's order of work.
+
+## Learnings
+- A frozen-text check must ignore trailing whitespace: appending results adds a blank line
+  above the new heading, which made every replay report a "changed" spec.
+- A free-text CLI argument that lands in a Markdown table cell must be refused if it holds
+  `|` or a newline; otherwise later parsing shifts columns and can fail open.
