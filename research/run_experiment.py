@@ -145,7 +145,7 @@ def evaluation_start(e: exp.Experiment, history: Mapping[Instrument, Sequence[Ba
 
 
 # --- runs ----------------------------------------------------------------------------------
-def config_hash(e: exp.Experiment, spec: exp.RunSpec, costs: str, cash: str) -> str:
+def config_hash(e: exp.Experiment, cat: catalogue.Catalogue, spec: exp.RunSpec, costs: str, cash: str) -> str:
     """Canonical JSON of the run's configuration, hashed; the data (manifest) and evaluation start
     are in the report, not the hash, so equal hashes are equal configurations."""
     key = {
@@ -153,7 +153,7 @@ def config_hash(e: exp.Experiment, spec: exp.RunSpec, costs: str, cash: str) -> 
         "params": spec.params,
         "cost": str(e.costs[costs]),
         "cash": cash,
-        "universe": list(catalogue.load().universe(e.universe)),
+        "universe": list(cat.universe(e.universe)),
         "pools": list(e.pools),
         "common_start": e.common_start,
         "initial_cash": str(e.initial_cash),
@@ -274,7 +274,9 @@ def _mine(e: exp.Experiment, rows: Sequence[LogRow]) -> list[LogRow]:
     return [r for r in rows if r.experiment == e.id or (not r.experiment and r.name in names)]
 
 
-def prior_sharpes(e: exp.Experiment, rows: Sequence[LogRow]) -> tuple[list[float], list[float]]:
+def prior_sharpes(
+    e: exp.Experiment, rows: Sequence[LogRow], *, rerun: bool = False
+) -> tuple[list[float], list[float]]:
     """Earlier experiments' logged per-day Sharpes for this one's Deflated Sharpe, never
     recomputed; refused unless the counts are exactly the pinned ones."""
     gate: list[float] = []
@@ -290,17 +292,21 @@ def prior_sharpes(e: exp.Experiment, rows: Sequence[LogRow]) -> tuple[list[float
             f"and {e.prior_runs} in all "
             f"for {list(e.prior)}; found {len(gate)} and {len(every)}"
         )
+    if rerun:  # a rerun is a new trial: the experiment's own earlier runs count too
+        own = _mine(e, rows)
+        gate += [r.sharpe for r in own if r.costs == e.gate_costs]
+        every += [r.sharpe for r in own]
     return gate, every
 
 
-def log_lines(e: exp.Experiment, runs: Sequence[Run], note: str) -> str:
+def log_lines(e: exp.Experiment, cat: catalogue.Catalogue, runs: Sequence[Run], note: str) -> str:
     """One row per run, written in one append so a failure can't log half an experiment."""
     specs = {f"{e.log_prefix}{s.name}": s for s in e.runs}
     pool = "+".join(e.pools)
     return "".join(
         f"| {r.name} | {r.label} | {r.costs} | {dict(r.params)} | {per_day_sharpe(r.returns):.6f} | "
         f"{len(r.returns)} | {note} | {e.id} | {pool} | {r.cash} | "
-        f"{config_hash(e, specs[r.name], r.costs, r.cash)} |\n"
+        f"{config_hash(e, cat, specs[r.name], r.costs, r.cash)} |\n"
         for r in runs
     )
 
@@ -520,7 +526,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0911 - each refu
     existing = args.trial_log.read_text() if args.trial_log.exists() else ""
     try:
         rows = read_log(existing)
-        prior_gate, prior_all = prior_sharpes(e, rows)
+        prior_gate, prior_all = prior_sharpes(e, rows, rerun=bool(args.rerun_reason))
     except (RunError, exp.ExperimentError, ValueError) as error:
         return refuse(f"{args.trial_log}: {error}")
     ran = [k for k, r in enumerate(rows) if r in _mine(e, rows)]
@@ -533,6 +539,8 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0911 - each refu
         check_pins(e, data)
     except (RunError, catalogue.CatalogueError) as error:
         return refuse(str(error))
+    except KeyError as error:
+        return refuse(f"the manifest lacks a field: {error}")
     outcome = evaluate(e, data, cat, prior_gate=prior_gate, prior_all=prior_all)
     base = outcome.evaluation.base
     pinned_days = e.pins.get("return_days")
@@ -566,7 +574,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0911 - each refu
             "|---|---|---|---|---|---|---|---|---|---|---|\n"
         )
     with args.trial_log.open("a") as log:
-        log.write(log_lines(e, list(outcome.runs.values()), args.rerun_reason))
+        log.write(log_lines(e, cat, list(outcome.runs.values()), args.rerun_reason))
     print(f"{verdict}: report written to {args.report}")
     return 0
 

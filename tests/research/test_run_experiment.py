@@ -135,6 +135,26 @@ def test_a_second_run_without_a_reason_is_refused(export: Path, tmp_path: Path) 
 
 
 @pytest.mark.usefixtures("quiet")
+def test_a_rerun_counts_its_own_earlier_runs_in_the_deflated_sharpe(export: Path, tmp_path: Path) -> None:
+    path = experiment_file(tmp_path)
+    assert run_main(path, export, tmp_path) == 0
+    assert run_main(path, export, tmp_path, "--rerun-reason", "a fixed bug") == 0
+    assert "(14 configurations at 2x costs, 28 runs)" in (tmp_path / "report.md").read_text()
+
+
+@pytest.mark.usefixtures("quiet")
+def test_a_manifest_entry_without_a_hash_is_refused_not_a_traceback(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = write_export(tmp_path / "data")
+    manifest = json.loads((root / "manifest.json").read_text())
+    del manifest["funds"]["VWRP"]["dev_sha256"]
+    (root / "manifest.json").write_text(json.dumps(manifest))
+    assert run_main(experiment_file(tmp_path), root, tmp_path) == 1
+    assert "lacks a field" in capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("quiet")
 def test_a_replay_writes_the_report_and_logs_nothing(export: Path, tmp_path: Path) -> None:
     path = experiment_file(tmp_path)
     assert run_main(path, export, tmp_path) == 0
@@ -264,10 +284,11 @@ def test_a_malformed_trial_log_row_is_refused() -> None:
 
 def test_a_hash_changes_with_any_input_that_decides_the_figures() -> None:
     e = exp.load(TRIAL_1)
-    base = rx.config_hash(e, e.base, "2x", "none")
-    assert base == rx.config_hash(e, e.base, "2x", "none")
-    assert base != rx.config_hash(e, e.base, "1x", "none")
-    assert base != rx.config_hash(e, e.neighbours[0], "2x", "none")
+    cat = catalogue.load()
+    base = rx.config_hash(e, cat, e.base, "2x", "none")
+    assert base == rx.config_hash(e, cat, e.base, "2x", "none")
+    assert base != rx.config_hash(e, cat, e.base, "1x", "none")
+    assert base != rx.config_hash(e, cat, e.neighbours[0], "2x", "none")
 
 
 def test_the_evaluation_start_is_the_first_month_end_with_enough_closes(
