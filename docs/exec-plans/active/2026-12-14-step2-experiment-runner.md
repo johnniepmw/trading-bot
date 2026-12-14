@@ -19,7 +19,7 @@ and 2, written as experiment files, replay with every figure of their 2026-11-29
 | S1 | `experiments/trial-1.toml` and `trial-2.toml` replayed by `run_experiment.py --replay` on the owner's 2026-11 export reproduce every figure of `docs/strategies/results/2026-11-29-development.md` and `…-trial2.md`; a replay adds no trial-log row (parent AC1, second half) | replay on the pinned export; `diff` of the reports; trial log unchanged |
 | S2 | The runner refuses: a spec whose text above its first `## Results` heading differs from the experiment's `frozen_at` commit (a new run; a replay states it instead); a run of an experiment id that already has logged runs without `--rerun-reason`; any hold-out data at all (a `holdout/` folder, or a date on or after the hold-out start), since the hold-out look is a later slice (parent AC5, first half) | tests on synthetic exports |
 | S3 | The data check: files that don't match the manifest, a pinned manifest hash, series start, fund set or return-day count that differs, a data folder inside the repo, uncommitted edits to `src/`, `research/` or `experiments/` | tests (ported from the old runner's) |
-| S4 | The criteria library holds the plan's criteria; each passes and fails at its boundary; profile `trend-v1` gives the old gate's rows (`profit-first` is a later slice) | `tests/research/test_criteria.py` |
+| S4 | The criteria library holds the plan's criteria; each passes and fails at its boundary; profile `trend-v1` gives the old gate's rows (`profit-first` is a later slice) | `tests/research/test_experiment.py` (criteria section) |
 | S5 | Named universes (`v1-seven`, `rotation-15`, `tom-four`) and daily pools (`untouched`, `seen`, `holdout`) live in `research/universe.toml`; an experiment names a universe and a pool; a universe naming an unknown fund or a pool outside the data refuses | tests |
 | S6 | Every non-replay run appends one trial-log row per run with experiment id, pool, cash setting and a config hash; rows are never edited | tests |
 
@@ -49,9 +49,8 @@ and 2, written as experiment files, replay with every figure of their 2026-11-29
 - **Evaluation start**: a date, or the first month end on which every fund has `closes`
   closes. Trial 1: 270 closes (its longest neighbour); trial 2: 2015-07-31 (pinned).
 - **Report**: one writer for every profile; trial 1 and 2's experiment files carry their own
-  conditions paragraph and comparison line, so the replayed reports match line for line apart
-  from the title, the replay note, the commit and the runner's name.
-
+  conditions paragraph and comparison line, so a replay differs from the old reports only in
+  wording lines (listed in the progress log), never in a figure.
 - **Slices** (architect review, 2026-12-14, REVISE): this PR is the thin slice that
   replays trials 1 and 2 under profile `trend-v1`. Later slices, each with its own tests:
   `profit-first` criteria and the yearly 1/N of the experiment's own universe (funds join
@@ -103,8 +102,13 @@ and 2, written as experiment files, replay with every figure of their 2026-11-29
 - 2026-12-14: S1 evidence, replay of both trials on the pinned export (manifest
   `0ccb09ff…6e2f`) at 3462f15: both NO-GO as before; the trial log is byte-identical (`cmp`).
   `diff` against the 2026-11-29 reports changes only wording lines: the title (trial 1), the
-  replay note, the new "Experiment … frozen at …" line (both specs' text has changed since
-  freezing, so it says so), "all seven funds" → "all 7 funds", the runner commit, the Deflated
+  replay note, the new "Experiment … frozen at …" line, "all seven funds" → "all 7 funds", the runner commit, the Deflated
   Sharpe sentence ("this run's 7 configurations and 14 runs" → "this run's (7 configurations at
   2x costs, 14 runs)"; trial 2 "trial 1's" → "trial-1's"), the lookahead label ("month end" →
   "decision day") and trial 2's run names gaining `t2-`. No figure, verdict or row result changed.
+- 2026-12-14: review round 2: the frozen check compared one trailing blank line (the one
+  before a results heading added later), so both replays wrongly said the spec had changed and
+  a legitimate rerun would have been refused. Now compared without trailing whitespace; test
+  `test_results_appended_to_a_spec_frozen_without_any_leave_it_unchanged`. Checked: both specs'
+  text above their results is unchanged since fbe1461 and a236bcf. The unreachable claim branch
+  is gone until `profit-first` needs it.

@@ -134,7 +134,12 @@ SPEC = "# Title\n\nStatus: approved\n\n## Rule\nhold 4\n\n## Results: dev\nNO-GO
 
 def test_status_lines_and_results_are_not_part_of_the_frozen_text() -> None:
     later = SPEC.replace("Status: approved", "Status: run, NO-GO") + "\n## Results: hold-out\nmore\n"
-    assert exp.spec_text(later) == exp.spec_text(SPEC) == "## Rule\nhold 4\n\n"
+    assert exp.spec_text(later) == exp.spec_text(SPEC) == "## Rule\nhold 4"
+
+
+def test_results_appended_to_a_spec_frozen_without_any_leave_it_unchanged() -> None:
+    frozen = "# Title\n\n## Rule\nhold 4\n"
+    assert exp.spec_text(frozen + "\n## Results: dev\nNO-GO\n") == exp.spec_text(frozen)
 
 
 def test_a_rule_edit_changes_the_frozen_text() -> None:
@@ -295,7 +300,7 @@ def test_a_go_ignores_undecided_rows_and_needs_every_decided_one() -> None:
 
 
 def test_the_trend_v1_profile_has_the_old_gates_rows_in_order() -> None:
-    labels = [p[1]["label"] for p in criteria.profile("trend-v1", "2x") if not isinstance(p, str)]
+    labels = [p[1]["label"] for p in criteria.profile("trend-v1", "2x")]
     assert [label.split(" ")[0] for label in labels] == ["Lookahead:", "Stability:", "1.", "2.", "3.", "4."]
 
 

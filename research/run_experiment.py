@@ -358,7 +358,7 @@ def evaluate(
         prior_gate=prior_gate,
         prior_all=prior_all,
     )
-    rows = criteria.evaluate(ev, e.gate, e.claim)
+    rows = criteria.evaluate(ev, e.gate)
     extra = {
         "streaks": streak_quantiles(base.returns, samples=e.samples, seed=e.seed, mean_block=e.block),
         "losing_months": longest_losing_run(monthly_returns(base.days, base.equity)),

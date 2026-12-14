@@ -177,12 +177,9 @@ CRITERIA: Mapping[str, Criterion] = {
     "holdout_no_worse_than_worst_window": holdout_no_worse_than_worst_window,
 }
 
-CLAIM = "claim"  # a profile's placeholder for the spec's own criterion 3 rows
 
-
-def profile(name: str, gate_costs: str) -> list[tuple[str, dict[str, Any]] | str]:
-    """The profile's criteria in order, as (criterion, params) pairs; CLAIM marks where the
-    experiment's claim rows go."""
+def profile(name: str, gate_costs: str) -> list[tuple[str, dict[str, Any]]]:
+    """The profile's criteria in order, as (criterion, params) pairs."""
     look = (
         "lookahead",
         {
@@ -226,18 +223,8 @@ def profile(name: str, gate_costs: str) -> list[tuple[str, dict[str, Any]] | str
 PROFILES = frozenset({"trend-v1"})  # profit-first (ADR-0022) arrives with Spec A's needs
 
 
-def evaluate(ev: Evaluation, gate: str, claim: Sequence[Mapping[str, Any]] = ()) -> list[Row]:
-    rows = []
-    for item in profile(gate, ev.gate_costs):
-        if item == CLAIM:
-            for c in claim:
-                params = {k: v for k, v in c.items() if k != "criterion"}
-                rows.append(CRITERIA[str(c["criterion"])](ev, **params))
-            continue
-        assert not isinstance(item, str)  # noqa: S101 - narrowing for the type checker
-        name, params = item
-        rows.append(CRITERIA[name](ev, **params))
-    return rows
+def evaluate(ev: Evaluation, gate: str) -> list[Row]:
+    return [CRITERIA[name](ev, **params) for name, params in profile(gate, ev.gate_costs)]
 
 
 def go(rows: Sequence[Row]) -> bool:

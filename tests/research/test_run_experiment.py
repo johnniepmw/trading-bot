@@ -317,14 +317,14 @@ def test_a_pinned_series_start_that_differs_is_refused(export: Path, trial_1: ex
 def test_a_csv_not_in_the_manifest_is_refused(tmp_path: Path, trial_1: exp.Experiment) -> None:
     root = write_export(tmp_path)
     (root / "dev" / "EXTRA.csv").write_text("date,open,close,currency\n")
-    with pytest.raises(rx.RunError):
+    with pytest.raises(rx.RunError, match="differ from the manifest"):
         rx.load_data(root, trial_1, catalogue.load())
 
 
 def test_a_manifest_file_that_is_missing_is_refused(tmp_path: Path, trial_1: exp.Experiment) -> None:
     root = write_export(tmp_path)
     (root / "dev" / "SGLN.csv").unlink()
-    with pytest.raises(rx.RunError):
+    with pytest.raises(rx.RunError, match="differ from the manifest"):
         rx.load_data(root, trial_1, catalogue.load())
 
 

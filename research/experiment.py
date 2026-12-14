@@ -196,7 +196,7 @@ def spec_text(text: str) -> str:
     lines = text.splitlines(keepends=True)
     first = next((k for k, line in enumerate(lines) if line.startswith("## ")), len(lines))
     cut = next((k for k, line in enumerate(lines) if line.startswith(RESULTS_HEADING)), len(lines))
-    return "".join(lines[first:cut])
+    return "".join(lines[first:cut]).rstrip()  # the blank line before a later results heading
 
 
 def spec_unchanged(experiment: Experiment, root: Path = ROOT) -> bool:
