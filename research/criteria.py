@@ -26,7 +26,6 @@ from research.validation import (
     max_drawdown,
     returns_of,
 )
-from tradingbot.backtest.engine import Result
 from tradingbot.domain.market import Bar, Instrument, price_money
 
 TOLERANCE = 1e-9  # absorbs float rounding at a boundary, far below any real figure's precision
@@ -41,7 +40,6 @@ class Run:
     costs: str
     cash: str
     params: Mapping[str, Any]
-    result: Result
     days: list[date]
     equity: list[float]
 

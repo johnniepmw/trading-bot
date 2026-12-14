@@ -18,6 +18,7 @@ import argparse
 import csv
 import hashlib
 import json
+import statistics
 import subprocess
 import sys
 from collections import Counter
@@ -39,7 +40,7 @@ from research.validation import (
     streak_quantiles,
     window_ending,
 )
-from tradingbot.backtest.engine import BacktestConfig, CostModel, run
+from tradingbot.backtest.engine import BacktestConfig, CostModel, Result, run
 from tradingbot.domain.market import Bar, Instrument
 from tradingbot.domain.money import Currency
 from tradingbot.strategy import registry
@@ -123,6 +124,9 @@ def check_pins(e: exp.Experiment, data: Data) -> None:
     pins = e.pins
     if "manifest_sha256" in pins and data.manifest_sha256 != pins["manifest_sha256"]:
         raise RunError(f"{e.id} is pinned to another export (manifest {data.manifest_sha256[:12]})")
+    funds = [i.ticker for i in data.history]
+    if "funds" in pins and funds != list(pins["funds"]):
+        raise RunError(f"{e.id} is pinned to the funds {list(pins['funds'])} in that order, not {funds}")
     first = min(b.day for bars in data.history.values() for b in bars)
     if "series_start" in pins and first != pins["series_start"]:
         raise RunError(f"{e.id} expects the series to start {pins['series_start']}, not {first}")
@@ -167,7 +171,8 @@ def _config(e: exp.Experiment, data: Data, costs: str) -> BacktestConfig:
 
 def run_one(  # noqa: PLR0913, PLR0917 - one run's inputs
     e: exp.Experiment, data: Data, start: date, spec: exp.RunSpec, costs: str, cash: str
-) -> Run:
+) -> tuple[Run, Result]:
+    """The run's statistics, and the engine's full result (its decisions and fills) beside them."""
     result = run(data.history, registry.build(e.strategy, spec.params), _config(e, data, costs))
     kept = [(d, float(v)) for d, v in result.equity if d >= start]
     return Run(
@@ -176,10 +181,9 @@ def run_one(  # noqa: PLR0913, PLR0917 - one run's inputs
         costs,
         cash,
         spec.params,
-        result,
         [d for d, _ in kept],
         [v for _, v in kept],
-    )
+    ), result
 
 
 def same_decisions_when_cut(
@@ -222,20 +226,20 @@ def benchmarks(
     return out
 
 
-def risk_actions(base: Run) -> Counter[str]:
+def risk_actions(base: Run, result: Result) -> Counter[str]:
     """Every risk decision's reason from the evaluation start on, so the report shows whether
     the stops bound."""
     start = base.days[0]
-    return Counter(d.reason for day, d in base.result.decisions if day >= start)
+    return Counter(d.reason for day, d in result.decisions if day >= start)
 
 
-def turnover(base: Run) -> tuple[float, float]:
+def turnover(base: Run, result: Result) -> tuple[float, float]:
     """Yearly traded value as a share of average equity, and total costs in pounds."""
     start = base.days[0]
-    fills = [f for f in base.result.fills if f.day >= start]
+    fills = [f for f in result.fills if f.day >= start]
     traded = sum(float(f.quantity * f.price_gbp) for f in fills)
     years = max((base.days[-1] - start).days / 365.25, 1e-9)
-    return traded / (sum(base.equity) / len(base.equity)) / years, sum(float(f.cost) for f in fills)
+    return traded / statistics.fmean(base.equity) / years, sum(float(f.cost) for f in fills)
 
 
 # --- the trial log -------------------------------------------------------------------------
@@ -259,9 +263,13 @@ def read_log(text: str) -> list[LogRow]:
     return rows
 
 
+LEGACY = frozenset({"trial-1", "trial-2"})  # experiments whose rows predate the experiment column
+
+
 def _mine(e: exp.Experiment, rows: Sequence[LogRow]) -> list[LogRow]:
-    """This experiment's rows: by its id, or (rows from before experiment files) by its names."""
-    names = {f"{e.log_prefix}{r.name}" for r in e.runs}
+    """This experiment's rows: by its id, or (trials 1 and 2's rows from before experiment
+    files) by its names."""
+    names = {f"{e.log_prefix}{r.name}" for r in e.runs} if e.id in LEGACY else set()
     return [r for r in rows if r.experiment == e.id or (not r.experiment and r.name in names)]
 
 
@@ -319,14 +327,15 @@ def evaluate(
     prior_all: Sequence[float] = (),
 ) -> Outcome:
     start = evaluation_start(e, data.history)
-    runs = {
+    done = {
         (spec.name, costs, cash): run_one(e, data, start, spec, costs, cash)
         for spec in e.runs
         for cash in e.cash
         for costs in e.costs
     }
+    runs = {k: r for k, (r, _) in done.items()}
     gate_costs, base_cash = e.gate_costs, e.cash[0]
-    base = runs[(e.base.name, gate_costs, base_cash)]
+    base, base_result = done[(e.base.name, gate_costs, base_cash)]
     lookahead_ok = same_decisions_when_cut(
         data.history, registry.build(e.strategy, e.base.params), _config(e, data, gate_costs), start
     )
@@ -353,8 +362,8 @@ def evaluate(
         "streaks": streak_quantiles(base.returns, samples=e.samples, seed=e.seed, mean_block=e.block),
         "losing_months": longest_losing_run(monthly_returns(base.days, base.equity)),
         "under_water": longest_under_water(base.equity),
-        "risk": risk_actions(base),
-        "turnover": turnover(base),
+        "risk": risk_actions(base, base_result),
+        "turnover": turnover(base, base_result),
         "funds": len(data.history),
     }
     return Outcome(runs, ev, rows, min(b.day for bars in data.history.values() for b in bars), extra)
@@ -455,6 +464,24 @@ def _commit(root: Path = ROOT) -> str:
     return out.stdout.strip() or "unknown"
 
 
+def usage_error(args: argparse.Namespace) -> str:
+    """Why these arguments can't start a run, or "" if they can."""
+    reason = args.rerun_reason
+    if reason and (not reason.strip() or any(c in reason for c in "|\r\n")):
+        return "--rerun-reason is one line of text without '|' (it is a trial-log cell)"
+    if args.data.resolve().is_relative_to(ROOT):
+        return "the data folder is inside the repository: keep it outside (the vendors' terms)"
+    if not tree_is_clean():
+        return (
+            "src/, research/ or experiments/ has local edits: commit them first, so the report names the code"
+        )
+    if not args.experiment.resolve().is_relative_to(exp.EXPERIMENTS.resolve()):
+        return f"{args.experiment} is not in {exp.EXPERIMENTS}: run committed experiment files only"
+    if not args.report.parent.is_dir():
+        return f"no folder for the report: {args.report.parent}"
+    return ""
+
+
 def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0911 - each refusal returns
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("experiment", type=Path, help="an experiment file in experiments/")
@@ -476,16 +503,9 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0911 - each refu
         print(f"refused: {message}", file=sys.stderr)
         return code
 
-    if args.data.resolve().is_relative_to(ROOT):
-        return refuse("the data folder is inside the repository: keep it outside (the vendors' terms)", 2)
-    if not tree_is_clean():
-        return refuse(
-            "src/, research/ or experiments/ has local edits: "
-            "commit them first, so the report names the code",
-            2,
-        )
-    if not args.report.parent.is_dir():
-        return refuse(f"no folder for the report: {args.report.parent}", 2)
+    usage = usage_error(args)
+    if usage:
+        return refuse(usage, 2)
     try:
         cat = catalogue.load()
         e = exp.load(args.experiment, cat)

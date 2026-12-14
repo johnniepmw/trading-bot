@@ -72,6 +72,7 @@ block = 20
 
 [pins]   # the owner's 2026-11 export (docs/strategies/results/2026-11-29-*.md)
 manifest_sha256 = "0ccb09ff4b59279a0e52d4886007cdc4076ce5cadb4ed6e5b47dda7a4b0e6e2f"
+funds = ["VWRP", "VUKE", "EMIM", "IGLT", "VAGP", "INXG", "SGLN"]  # in the engine's order
 series_start = 2014-06-09
 return_days = 1878
 

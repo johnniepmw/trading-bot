@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-from research.validation import Window, buy_and_hold
+from research.validation import Window, annual_sharpe, buy_and_hold
 
 from research import catalogue, criteria
 from research import experiment as exp
@@ -150,7 +150,7 @@ def test_an_unreadable_frozen_commit_is_refused(tmp_path: Path) -> None:
 # --- S4: the criteria library ---------------------------------------------------------------
 def a_run(equity: list[float], name: str = "base") -> criteria.Run:
     days = weekdays(date(2020, 1, 1), len(equity))
-    return criteria.Run(name, name, "2x", "none", {}, None, days, equity)  # type: ignore[arg-type]
+    return criteria.Run(name, name, "2x", "none", {}, days, equity)
 
 
 def steady(growth: float, n: int = 300, wobble: float = 0.004) -> list[float]:
@@ -199,6 +199,23 @@ def test_criterion_1_needs_the_sharpe_and_both_deflated_sharpes() -> None:
     assert not criteria.sharpe_and_deflated_sharpe_above(ev, label="1", sharpe=1e6, dsr=0.0).ok
 
 
+def test_criterion_1_fails_at_exactly_the_sharpe_and_passes_just_below() -> None:
+    base = steady(0.001)
+    s = annual_sharpe(a_run(base).returns)
+    assert not criteria.sharpe_and_deflated_sharpe_above(evaluation(base), label="1", sharpe=s, dsr=0.0).ok
+    assert criteria.sharpe_and_deflated_sharpe_above(evaluation(base), label="1", sharpe=s - 1e-9, dsr=0.0).ok
+
+
+def test_criterion_1_fails_when_only_one_deflated_sharpe_clears_the_bar() -> None:
+    ev = evaluation(steady(0.001), prior_all=[5.0, 6.0, 7.0])
+    criteria.sharpe_and_deflated_sharpe_above(ev, label="1", sharpe=0.0, dsr=0.0)
+    configs, runs = ev.figures["dsr_configs"], ev.figures["dsr_runs"]
+    assert runs < configs
+    between = (configs + runs) / 2
+    assert not criteria.sharpe_and_deflated_sharpe_above(ev, label="1", sharpe=0.0, dsr=between).ok
+    assert criteria.sharpe_and_deflated_sharpe_above(ev, label="1", sharpe=0.0, dsr=runs - 1e-9).ok
+
+
 def test_the_drawdown_fraction_boundary_passes() -> None:
     base = steady(0.001)
     assert criteria.max_dd_at_most(evaluation(base), label="3", fraction=1.0).ok
@@ -209,6 +226,52 @@ def test_the_bootstrap_drawdown_is_against_its_limit() -> None:
     ev = evaluation(steady(0.001))
     assert criteria.bootstrap_dd95_at_most(ev, label="2", limit=1.0).ok
     assert not criteria.bootstrap_dd95_at_most(ev, label="2", limit=0.0).ok
+
+
+def test_the_bootstrap_drawdown_passes_at_exactly_its_limit_and_fails_just_inside() -> None:
+    ev = evaluation(steady(0.001, wobble=0.02))
+    criteria.bootstrap_dd95_at_most(ev, label="2", limit=1.0)
+    p95 = ev.figures["p95"]
+    assert criteria.bootstrap_dd95_at_most(ev, label="2", limit=p95).ok
+    assert not criteria.bootstrap_dd95_at_most(ev, label="2", limit=p95 - 1e-12).ok
+
+
+def hold_out_against(sharpe_shift: float, dd_shift: float) -> bool | None:
+    held = a_run(steady(0.001, wobble=0.02))
+    s = criteria.summary(held.days, held.equity)
+    window = Window(
+        date(2020, 1, 1), date(2024, 12, 31), s["sharpe"] + sharpe_shift, s["max_drawdown"] + dd_shift
+    )
+    ev = evaluation(steady(0.001), windows=[window], holdout=held)
+    return criteria.holdout_no_worse_than_worst_window(ev, label="4").ok
+
+
+def test_the_hold_out_criterion_passes_level_with_the_worst_window() -> None:
+    assert hold_out_against(0.0, 0.0)
+
+
+def test_the_hold_out_criterion_fails_just_below_the_worst_sharpe() -> None:
+    assert not hold_out_against(1e-9, 0.0)
+
+
+def test_the_hold_out_criterion_fails_just_deeper_than_the_deepest_drawdown() -> None:
+    assert not hold_out_against(0.0, -1e-6)
+
+
+def test_an_experiment_whose_id_is_not_its_file_name_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(exp.ExperimentError, match="file's name"):
+        exp.load(edited(tmp_path, r'^id = "trial-1"', 'id = "trial-9"'))
+
+
+def test_a_frozen_at_that_is_not_a_commit_hash_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(exp.ExperimentError, match="commit hash"):
+        exp.load(edited(tmp_path, r'^frozen_at = "fbe1461"', 'frozen_at = "--output=x"'))
+
+
+def test_a_claim_is_refused_until_a_profile_uses_it(tmp_path: Path) -> None:
+    path = edited(tmp_path, r"^\[pins\]", '[[claim]]\ncriterion = "max_dd_at_most"\n\n[pins]')
+    with pytest.raises(exp.ExperimentError, match="claim"):
+        exp.load(path)
 
 
 def test_the_hold_out_criterion_waits_for_the_look() -> None:

@@ -8,6 +8,7 @@ case), benchmarks, and a gate profile. `research/run_experiment.py` runs it.
 
 from __future__ import annotations
 
+import re
 import subprocess
 import tomllib
 from dataclasses import dataclass, field
@@ -179,6 +180,12 @@ def load(path: Path, cat: catalogue.Catalogue | None = None) -> Experiment:  # n
         raise ExperimentError(f"{path}: pools must be consecutive and in date order ({order})")
     if len({r.name for r in experiment.runs}) != len(experiment.runs):
         raise ExperimentError(f"{path}: run names must differ")
+    if experiment.id != path.stem:
+        raise ExperimentError(f"{path}: the id must be the file's name ({path.stem})")
+    if not re.fullmatch(r"[0-9a-f]{7,40}", experiment.frozen_at):
+        raise ExperimentError(f"{path}: frozen_at is a commit hash")
+    if experiment.claim:
+        raise ExperimentError(f"{path}: no profile uses a [[claim]] yet (profit-first is a later slice)")
     return experiment
 
 

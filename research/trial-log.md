@@ -1,5 +1,5 @@
-| trial | config | costs | params | per-day sharpe | days | note |
-|---|---|---|---|---|---|---|
+| trial | config | costs | params | per-day sharpe | days | note | experiment | pool | cash | hash |
+|---|---|---|---|---|---|---|---|---|---|---|
 | base | sma210-vol10 | 2x | {'sma_days': 210, 'vol_target': 0.1} | 0.030778 | 1878 |  |
 | base | sma210-vol10 | 1x | {'sma_days': 210, 'vol_target': 0.1} | 0.034317 | 1878 |  |
 | sma150 | sma150-vol10 | 2x | {'sma_days': 150, 'vol_target': 0.1} | 0.037336 | 1878 |  |

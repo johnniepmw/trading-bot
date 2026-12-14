@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from dataclasses import replace
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -43,6 +45,12 @@ def trial_1(tmp_path_factory: pytest.TempPathFactory) -> exp.Experiment:
 def outcome(export: Path, trial_1: exp.Experiment) -> rx.Outcome:
     cat = catalogue.load()
     return rx.evaluate(trial_1, rx.load_data(export, trial_1, cat), cat)
+
+
+@pytest.fixture(autouse=True)
+def experiments_here(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Copies of the trials in a test's folder count as committed experiment files."""
+    monkeypatch.setattr(exp, "EXPERIMENTS", tmp_path)
 
 
 @pytest.fixture
@@ -272,3 +280,70 @@ def test_the_evaluation_start_is_the_first_month_end_with_enough_closes(
 def test_benchmarks_use_the_old_1n(outcome: rx.Outcome) -> None:
     assert outcome.evaluation.primary.short == "1/N"
     assert criteria.go(outcome.rows) == rb.Gate([(r.criterion, r.figures, r.ok) for r in outcome.rows]).go
+
+
+# --- review fixes: refusals ----------------------------------------------------------------
+@pytest.mark.usefixtures("quiet")
+@pytest.mark.parametrize("reason", ["a | b", "a\nb", "   "])
+def test_a_rerun_reason_that_would_break_the_log_row_is_refused(
+    export: Path, tmp_path: Path, reason: str
+) -> None:
+    assert run_main(experiment_file(tmp_path), export, tmp_path, "--rerun-reason", reason) == 2
+    assert not (tmp_path / "log.md").exists()
+
+
+@pytest.mark.usefixtures("quiet")
+def test_an_experiment_file_outside_experiments_is_refused(
+    export: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(exp, "EXPERIMENTS", tmp_path / "experiments")
+    assert run_main(experiment_file(tmp_path), export, tmp_path) == 2
+    assert not (tmp_path / "log.md").exists()
+
+
+def test_a_pinned_fund_order_that_differs_is_refused(export: Path, trial_1: exp.Experiment) -> None:
+    data = rx.load_data(export, trial_1, catalogue.load())
+    pinned = replace(trial_1, pins={"funds": ["VUKE", "VWRP", "EMIM", "IGLT", "VAGP", "INXG", "SGLN"]})
+    with pytest.raises(rx.RunError, match="pinned to the funds"):
+        rx.check_pins(pinned, data)
+
+
+def test_a_pinned_series_start_that_differs_is_refused(export: Path, trial_1: exp.Experiment) -> None:
+    data = rx.load_data(export, trial_1, catalogue.load())
+    with pytest.raises(rx.RunError, match="expects the series to start"):
+        rx.check_pins(replace(trial_1, pins={"series_start": date(2014, 6, 9)}), data)
+
+
+def test_a_csv_not_in_the_manifest_is_refused(tmp_path: Path, trial_1: exp.Experiment) -> None:
+    root = write_export(tmp_path)
+    (root / "dev" / "EXTRA.csv").write_text("date,open,close,currency\n")
+    with pytest.raises(rx.RunError):
+        rx.load_data(root, trial_1, catalogue.load())
+
+
+def test_a_manifest_file_that_is_missing_is_refused(tmp_path: Path, trial_1: exp.Experiment) -> None:
+    root = write_export(tmp_path)
+    (root / "dev" / "SGLN.csv").unlink()
+    with pytest.raises(rx.RunError):
+        rx.load_data(root, trial_1, catalogue.load())
+
+
+def test_an_export_without_a_universe_fund_is_refused(tmp_path: Path, trial_1: exp.Experiment) -> None:
+    root = write_export(tmp_path)
+    (root / "dev" / "SGLN.csv").unlink()
+    manifest = json.loads((root / "manifest.json").read_text())
+    del manifest["funds"]["SGLN"]
+    (root / "manifest.json").write_text(json.dumps(manifest))
+    with pytest.raises(rx.RunError, match="lacks funds"):
+        rx.load_data(root, trial_1, catalogue.load())
+
+
+def test_a_pool_the_data_does_not_reach_is_refused(export: Path, trial_1: exp.Experiment) -> None:
+    with pytest.raises(rx.RunError, match="no data in the pools"):
+        rx.load_data(export, replace(trial_1, pools=("untouched",)), catalogue.load())
+
+
+def test_a_new_experiment_does_not_claim_trial_1s_legacy_rows() -> None:
+    log = "| h |\n|---|\n| base | c | 2x | {} | 0.1 | 5 |  |\n"
+    other = replace(exp.load(TRIAL_1), id="spec-a")
+    assert rx._mine(other, rx.read_log(log)) == []
