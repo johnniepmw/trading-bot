@@ -17,9 +17,9 @@ and 2, written as experiment files, replay with every figure of their 2026-11-29
 | # | Criterion (observable, pass/fail) | Evidence |
 |---|---|---|
 | S1 | `experiments/trial-1.toml` and `trial-2.toml` replayed by `run_experiment.py --replay` on the owner's 2026-11 export reproduce every figure of `docs/strategies/results/2026-11-29-development.md` and `…-trial2.md`; a replay adds no trial-log row (parent AC1, second half) | replay on the pinned export; `diff` of the reports; trial log unchanged |
-| S2 | The runner refuses: a spec whose text above its first `## Results` heading differs from the experiment's `frozen_at` commit (a new run; a replay states it instead); a run of an experiment id that already has logged runs without `--rerun-reason`; hold-out data without `--holdout-look`; a second hold-out look for the same experiment (parent AC5) | tests on synthetic exports |
+| S2 | The runner refuses: a spec whose text above its first `## Results` heading differs from the experiment's `frozen_at` commit (a new run; a replay states it instead); a run of an experiment id that already has logged runs without `--rerun-reason`; any hold-out data at all (a `holdout/` folder, or a date on or after the hold-out start), since the hold-out look is a later slice (parent AC5, first half) | tests on synthetic exports |
 | S3 | The data check: files that don't match the manifest, a pinned manifest hash, series start, fund set or return-day count that differs, a data folder inside the repo, uncommitted edits to `src/`, `research/` or `experiments/` | tests (ported from the old runner's) |
-| S4 | The criteria library holds the plan's criteria; each passes and fails at its boundary; profile `trend-v1` gives the old gate's rows and `profit-first` gives ADR-0022's | `tests/research/test_criteria.py` |
+| S4 | The criteria library holds the plan's criteria; each passes and fails at its boundary; profile `trend-v1` gives the old gate's rows (`profit-first` is a later slice) | `tests/research/test_criteria.py` |
 | S5 | Named universes (`v1-seven`, `rotation-15`, `tom-four`) and daily pools (`untouched`, `seen`, `holdout`) live in `research/universe.toml`; an experiment names a universe and a pool; a universe naming an unknown fund or a pool outside the data refuses | tests |
 | S6 | Every non-replay run appends one trial-log row per run with experiment id, pool, cash setting and a config hash; rows are never edited | tests |
 
@@ -34,7 +34,7 @@ and 2, written as experiment files, replay with every figure of their 2026-11-29
   frictionless float calculation is exact, and the old 1/N figure must replay exactly; running
   them through the engine would add quantity steps and next-open fills. Two now: `1/n-held`
   (trial 1's: bought at the first common close, never rebalanced) and `1/n-7-yearly`
-  (ADR-0022: equal weights, a fund joins when its history starts, rebalanced each January).
+  (ADR-0022: equal weights, a fund joins when its history starts, rebalanced each January; a later slice).
   The plan's "benchmarks are strategies too" is met in spirit (named, selected by the
   experiment file); a benchmark that must trade live can still become a plug-in.
 - **Frozen check**: the spec's text above its first `## Results` heading must equal that text
@@ -52,6 +52,21 @@ and 2, written as experiment files, replay with every figure of their 2026-11-29
   conditions paragraph and comparison line, so the replayed reports match line for line apart
   from the title, the replay note, the commit and the runner's name.
 
+- **Slices** (architect review, 2026-12-14, REVISE): this PR is the thin slice that
+  replays trials 1 and 2 under profile `trend-v1`. Later slices, each with its own tests:
+  `profit-first` criteria and the yearly 1/N of the experiment's own universe (funds join
+  when their history starts); static-mix benchmarks; an evaluation start keyed on a
+  minimum fund count; Bank Rate on cash (floored at 0) and the excess-Sharpe choice;
+  windows at both cost levels; the hold-out look, keyed per spec, with its log row written
+  before any hold-out data is read and a passing development gate required first; a spec
+  column in the trial log. The loader refuses settings those slices will add (cash other
+  than `none`, rebalance other than `never`, unknown profiles), so no file can ask for them early.
+- **Import exemption**: the runner drives `tradingbot.backtest.engine`, as the old runner
+  does under the owner's 2026-11-29 exemption; contract 7 needs a second exemption,
+  `research.run_experiment -> tradingbot.backtest.engine`. `.importlinter` is high risk, so
+  the owner decides; both exemptions go when the old runner is deleted and the engine stops
+  reaching `ApprovedOrder` (tech debt).
+
 ## Plan
 1. `research/experiment.py`: load and check an experiment file (strategy known to the
    registry, params accepted, universe and pool known, cost levels, gate profile known); the
@@ -66,3 +81,11 @@ and 2, written as experiment files, replay with every figure of their 2026-11-29
    the runner's docstring; tech-debt line for deleting the old runner.
 
 ## Progress log
+- 2026-12-14: steps 1–5 built (commits 0374753, 11b06d6). Replay of both trials on the
+  pinned 2026-11 export (manifest `0ccb09ff…6e2f`): both NO-GO as before; `diff` against
+  the 2026-11-29 reports shows only the title, runner, commit and replay-note lines (and
+  trial 2's run names now carry their `t2-` prefix); every figure is identical; the trial
+  log is byte-identical (`cmp`). S1 met. `make check-fast` (1809 tests), integration and
+  `make e2e` (8) pass; `make check` fails only at contract 7 pending the owner's exemption.
+- 2026-12-14: step 6, docs: ARCHITECTURE.md, ADR-0021 amendment (benchmarks), tech debt,
+  parent progress line.
