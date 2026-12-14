@@ -246,10 +246,26 @@ ceilings beyond what an accepted ADR-0023 adds; ML; running two strategies live 
 - 2026-12-06: step 1 merged (#99); proxies chosen (#100) and export fixes (#101, #103, #104).
   The owner's export `history-export-2026-12-06-6` is the research data set (IWDP rebuilt
   from 2014; the problems accepted are in `../completed/2026-12-05-proxy-choice.md`). Waiting
-  on the owner: the 2026-11 export for AC1, the Alpaca and Dukascopy exports.
+  on the owner: the 2026-11 export for AC1, the Alpaca and Dukascopy exports (AC1 and Alpaca
+  done 2026-12-08; Dukascopy below).
 - 2026-12-08: AC1 through the old runner met: `--replay` of trials 1 and 2 on the owner's
   2026-11 export (pinned manifest, every file verified) reproduces every figure of both
   reports. The second half of AC1, through step 2's experiment files, comes with step 2.
   Step 1 built ([sub-plan](../completed/2026-12-05-step1-strategy-contract.md)): strategy contract,
   registry, trend plug-in, strategy-driven engine with a cost model and cash interest; the old
   engine's full results reproduced on ten synthetic cases.
+- 2026-12-08: the owner's SPY export `spy-export-2026-12-08-accepted` (Alpaca, SIP feed) is
+  Spec C's data set: 2,748 sessions with minute bars, as many daily bars (development
+  2016-01-04 to 2022-12-30, hold-out from 2023-01-03). Owner decision, with `--accept-problems`:
+  2020-03-12 and 2020-03-18, whose 15:59 bar closes 2.80% and 2.26% from the official close,
+  are kept. Both are circuit-breaker days of the March 2020 crash (with 2020-03-09 and
+  2020-03-16, each 376 regular minutes, the 15-minute halts), and Spec C exits at the official
+  close, which the daily bar holds. The other short sessions are known early closes. The
+  manifest's hashes are the pin for Spec C's runs.
+- 2026-12-14: Dukascopy refuses the owner's address (HTTP 503 from the script and from Chrome,
+  after `--check` passed on 2026-12-08 with the VPN off; 4 day files cached). The `--check`
+  confirmed the feed's shape: every minute of a day is returned, quiet minutes and closed days
+  as zero-volume filler, which the export keeps and the harness treats as no quote. The owner
+  retries in a few days; Spec D is last in the order of work, so nothing waits on it. If the
+  block stays, a different source changes frozen Spec D's data section, so the owner decides
+  (candidate: OANDA's v20 candles API, 1-minute bid and ask, free practice account).
