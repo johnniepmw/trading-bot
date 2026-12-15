@@ -22,8 +22,9 @@ from tradingbot.strategy import registry
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPERIMENTS = ROOT / "experiments"
-CASH_SETTINGS = frozenset({"none"})  # interest on cash (ADR-0022) arrives with the profit-first slice
-REBALANCES = frozenset({"never"})  # yearly 1/N (ADR-0022) arrives with the profit-first slice
+# "none": cash earns nothing; "bankrate-0.25": Bank Rate minus 0.25 points, floored at 0 (ADR-0022)
+CASH_SETTINGS = frozenset({"none", "bankrate-0.25"})
+REBALANCES = frozenset({"never", "january"})
 RESULTS_HEADING = "## Results"
 
 
@@ -47,6 +48,7 @@ class Benchmark:
     short: str  # as the gate's figures show it
     universe: str
     rebalance: str  # "never": bought at the first common close; "january": yearly, funds join
+    join_closes: int = 0  # "january": a fund joins once it has this many closes
 
 
 @dataclass(frozen=True)
@@ -65,6 +67,7 @@ class Experiment:
     common_start: bool  # trim every series to the first day all funds have
     evaluation_start: date | None
     evaluation_closes: int | None  # else: the first month end with this many closes for every fund
+    evaluation_min_funds: int | None  # ... or for at least this many funds
     initial_cash: Decimal
     quantity_step: Decimal
     costs: dict[str, Decimal]  # level -> cost per side; the first is the gate's
@@ -127,13 +130,21 @@ def load(path: Path, cat: catalogue.Catalogue | None = None) -> Experiment:  # n
             common_start=bool(raw.get("common_start", False)),
             evaluation_start=start if isinstance(start, date) else None,
             evaluation_closes=int(start["closes"]) if isinstance(start, dict) else None,
+            evaluation_min_funds=int(start["min_funds"])
+            if isinstance(start, dict) and "min_funds" in start
+            else None,
             initial_cash=Decimal(str(raw["initial_cash"])),
             quantity_step=Decimal(str(raw["quantity_step"])),
             costs=costs,
             cash=tuple(str(c) for c in raw["cash"]),
             benchmarks=tuple(
                 Benchmark(
-                    str(k), str(b["name"]), str(b.get("short", k)), str(b["universe"]), str(b["rebalance"])
+                    str(k),
+                    str(b["name"]),
+                    str(b.get("short", k)),
+                    str(b["universe"]),
+                    str(b["rebalance"]),
+                    int(b.get("join_closes", 0)),
                 )
                 for k, b in raw["benchmarks"].items()
             ),
@@ -184,9 +195,30 @@ def load(path: Path, cat: catalogue.Catalogue | None = None) -> Experiment:  # n
         raise ExperimentError(f"{path}: the id must be the file's name ({path.stem})")
     if not re.fullmatch(r"[0-9a-f]{7,40}", experiment.frozen_at):
         raise ExperimentError(f"{path}: frozen_at is a commit hash")
-    if experiment.claim:
-        raise ExperimentError(f"{path}: no profile uses a [[claim]] yet (profit-first is a later slice)")
+    _check_gate(path, experiment)
     return experiment
+
+
+def _check_gate(path: Path, e: Experiment) -> None:
+    """What the gate profile reads must be there: its claim, benchmarks and pools."""
+    takes_claim = criteria.CLAIM in criteria.profile(e.gate, e.gate_costs)
+    if e.claim and not takes_claim:
+        raise ExperimentError(f"{path}: profile {e.gate} takes no [[claim]] rows")
+    if takes_claim and not e.claim:
+        raise ExperimentError(f"{path}: profile {e.gate} needs the spec's claim as [[claim]] rows")
+    keys = {b.key for b in e.benchmarks}
+    for c in e.claim:
+        if c.get("criterion") not in criteria.CRITERIA or not isinstance(c.get("label"), str):
+            raise ExperimentError(f"{path}: a claim row names a known criterion and a label ({c})")
+        if "benchmark" in c and c["benchmark"] not in keys:
+            raise ExperimentError(f"{path}: claim benchmark {c['benchmark']!r} is not defined")
+    if e.gate == "profit-first" and criteria.ONE_N_7 not in keys:
+        raise ExperimentError(
+            f"{path}: profit-first compares with 1/N-7: define [benchmarks.{criteria.ONE_N_7}]"
+        )
+    missing = set(criteria.NEEDS.get(e.gate, ())) - set(e.pools)
+    if missing:
+        raise ExperimentError(f"{path}: profile {e.gate} needs the pools {sorted(missing)}")
 
 
 def spec_text(text: str) -> str:
