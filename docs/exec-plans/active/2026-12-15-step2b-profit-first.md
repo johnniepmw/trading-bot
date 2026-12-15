@@ -53,6 +53,13 @@ files and plug-ins are steps 4 and 5; this slice gives them the gate.
 - **Earlier logged Sharpes** (trials 1 and 2) are over no interest, which is what those runs
   earned; later experiments' rows are over their base cash rate. The Deflated Sharpe uses them
   as logged.
+- **ADR-0022's fixed inputs are enforced** for `profit-first` (review): the `1n7` benchmark must
+  be v1-seven, January, joining at the first close; the base cash case must be `bankrate-0.25`
+  with `none` also run; claims can't use criteria that return no verdict, and their parameters
+  are checked at load. Left to Spec A's file and its review (not code): the cost levels, the
+  `seen` pool, and `common_start` (false for specs whose funds join over time).
+- **To check on the real export** (review, unconfirmed): whether 1/N-7's day list (spliced US
+  proxies) has more sessions a year than the base's, which would understate its annualised Sharpe.
 - **The untouched part** is the base run's days in the `untouched` pool (before 2014-06-09);
   with no such days the row fails, because the ADR requires that part to clear on its own.
 
@@ -72,3 +79,9 @@ files and plug-ins are steps 4 and 5; this slice gives them the gate.
   (28 tests) covers P1–P7. `make check-fast`: 1862 passed. Replay of trials 1 and 2 on the
   pinned export: both NO-GO, every figure as in the 2026-12-14 replay; the only additions are
   the 1x windows tables; trial log unchanged (`cmp`).
+- 2026-12-15: reviewer (changes required, 3 blocking) fixed: the Deflated Sharpe is over cash
+  too; `profit-first` refuses a 1/N-7 other than ADR-0022's and a base case other than
+  `bankrate-0.25` (with `none` reported); claims are checked at load and can't be the hold-out
+  row; an unservable cash setting refuses before any run; the runs table names each run's cash
+  setting; GO's heading follows the profile. 40 tests in `test_profit_first.py`; `make
+  check-fast`: 1874 passed.

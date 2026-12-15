@@ -11,7 +11,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-from research.validation import annual_sharpe, returns_of
+from research.validation import annual_sharpe, deflated_sharpe, returns_of
 
 from research import catalogue, criteria
 from research import experiment as exp
@@ -300,3 +300,75 @@ def test_window_sharpes_are_over_the_cash_rate_and_drawdowns_are_not() -> None:
     a, b = rx.five_year_windows(plain), rx.five_year_windows(paid)
     assert [w.max_drawdown for w in a] == [w.max_drawdown for w in b]
     assert all(y.sharpe < x.sharpe for x, y in zip(a, b, strict=True))
+
+
+# --- review fixes ---------------------------------------------------------------------------
+def test_the_deflated_sharpe_is_over_the_cash_rate() -> None:
+    run = replace(a_run(steady(0.001, wobble=0.01)), rate=criteria.CashRate((date(2019, 1, 1),), (0.05,)))
+    ev = replace(evaluation(run.equity), base=run)
+    criteria.sharpe_and_deflated_sharpe_above(ev, label="1", sharpe=0.0, dsr=0.0)
+    configs = [criteria.per_day_sharpe(run.excess)]
+    assert ev.figures["dsr_configs"] == deflated_sharpe(run.excess, configs)
+    assert ev.figures["dsr_configs"] != deflated_sharpe(run.returns, configs)
+
+
+def test_criterion_5_measures_the_benchmarks_sharpe_over_the_cash_rate() -> None:
+    rate = criteria.CashRate((date(2019, 1, 1),), (0.05,))
+    base = a_run(steady(0.001, wobble=0.01))
+    ev = replace(evaluation(base.equity, bench=steady(0.0008)), base=replace(base, rate=rate), rate=rate)
+    row = criteria.beats_benchmark(ev, label="5", benchmark="1n")
+    b = ev.primary
+    assert (
+        f"{criteria.summary(b.days, b.equity, rate)['sharpe']:.2f}" in row.figures.split("against 1/N ")[-1]
+    )
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ('universe = "v1-seven"', 'universe = "tom-four"'),
+        ('rebalance = "january"', 'rebalance = "never"'),
+        ('rebalance = "january"', 'rebalance = "january"\njoin_closes = 252'),
+    ],
+)
+def test_a_1n7_that_is_not_adr_0022s_is_refused(tmp_path: Path, old: str, new: str) -> None:
+    path = profit_first(tmp_path)
+    path.write_text(path.read_text().replace(ONE_N_7, ONE_N_7.replace(old, new)))
+    with pytest.raises(exp.ExperimentError, match="ADR-0022's"):
+        exp.load(path)
+
+
+@pytest.mark.parametrize("cash", ['["none"]', '["none", "bankrate-0.25"]', '["bankrate-0.25"]'])
+def test_profit_first_needs_interest_as_the_base_case_and_the_0_percent_run(
+    tmp_path: Path, cash: str
+) -> None:
+    with pytest.raises(exp.ExperimentError, match="base case is bankrate"):
+        exp.load(profit_first(tmp_path, cash=cash))
+
+
+def test_a_claim_that_can_never_fail_is_refused(tmp_path: Path) -> None:
+    claim = '\n[[claim]]\ncriterion = "holdout_no_worse_than_worst_window"\nlabel = "3. x"\n'
+    with pytest.raises(exp.ExperimentError, match="known criterion"):
+        exp.load(profit_first(tmp_path, claim=claim))
+
+
+def test_a_claim_with_a_misspelt_parameter_is_refused_at_load(tmp_path: Path) -> None:
+    with pytest.raises(exp.ExperimentError, match=re.escape("3. CAGR above its own 1/N")):
+        exp.load(profit_first(tmp_path, claim=CLAIM.replace("sharpe = false", "sharp = false")))
+
+
+def test_interest_the_export_cant_serve_is_refused_before_any_run(tmp_path: Path) -> None:
+    root = write_export(tmp_path / "data")
+    path = profit_first(tmp_path)
+    assert rx.main([str(path), "--data", str(root), "--report", str(tmp_path / "r.md"),
+                    "--trial-log", str(tmp_path / "log.md")]) == 1  # fmt: skip
+    assert not (tmp_path / "log.md").exists()
+
+
+def test_the_runs_table_names_each_runs_cash_setting(export: Path, tmp_path: Path) -> None:
+    path = profit_first(tmp_path)
+    assert rx.main([str(path), "--data", str(export), "--report", str(tmp_path / "r.md"),
+                    "--trial-log", str(tmp_path / "log.md")]) == 0  # fmt: skip
+    report = (tmp_path / "r.md").read_text()
+    assert "| base (sma210-vol10), cash none | 2x |" in report
+    assert "| base (sma210-vol10), cash bankrate-0.25 | 2x |" in report

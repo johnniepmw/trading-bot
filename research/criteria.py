@@ -176,7 +176,7 @@ def sharpe_and_deflated_sharpe_above(ev: Evaluation, *, label: str, sharpe: floa
     s = annual_sharpe(ev.base.excess)
     configs = [*ev.prior_gate, *(per_day_sharpe(t.excess) for t in (ev.base, *ev.neighbours))]
     runs = [*ev.prior_all, *(per_day_sharpe(t.excess) for t in (ev.base, *ev.neighbours, *ev.others))]
-    d_configs, d_runs = deflated_sharpe(ev.base.returns, configs), deflated_sharpe(ev.base.returns, runs)
+    d_configs, d_runs = deflated_sharpe(ev.base.excess, configs), deflated_sharpe(ev.base.excess, runs)
     ev.figures.update(dsr_configs=d_configs, dsr_runs=d_runs, configurations=len(configs), runs=len(runs))
     figures = (
         f"Sharpe {s:.2f}; DSR {d_configs:.3f} ({len(configs)} configurations), "
@@ -258,6 +258,8 @@ CRITERIA: Mapping[str, Criterion] = {
 }
 
 CLAIM = "claim"  # where a profile puts the experiment's own criterion 3 rows
+# A claim must always decide: the hold-out row waits for its look (None), which go() skips
+CLAIMABLE = frozenset(CRITERIA) - {"holdout_no_worse_than_worst_window", "lookahead"}
 
 
 def profile(name: str, gate_costs: str) -> list[tuple[str, dict[str, Any]] | str]:

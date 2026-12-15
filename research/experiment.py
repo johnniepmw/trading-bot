@@ -8,6 +8,7 @@ case), benchmarks, and a gate profile. `research/run_experiment.py` runs it.
 
 from __future__ import annotations
 
+import inspect
 import re
 import subprocess
 import tomllib
@@ -208,17 +209,35 @@ def _check_gate(path: Path, e: Experiment) -> None:
         raise ExperimentError(f"{path}: profile {e.gate} needs the spec's claim as [[claim]] rows")
     keys = {b.key for b in e.benchmarks}
     for c in e.claim:
-        if c.get("criterion") not in criteria.CRITERIA or not isinstance(c.get("label"), str):
+        if c.get("criterion") not in criteria.CLAIMABLE or not isinstance(c.get("label"), str):
             raise ExperimentError(f"{path}: a claim row names a known criterion and a label ({c})")
+        params = {k: v for k, v in c.items() if k != "criterion"}
+        try:
+            inspect.signature(criteria.CRITERIA[c["criterion"]]).bind(None, **params)
+        except TypeError as error:
+            raise ExperimentError(f"{path}: claim {c['label']!r}: {error}") from None
         if "benchmark" in c and c["benchmark"] not in keys:
             raise ExperimentError(f"{path}: claim benchmark {c['benchmark']!r} is not defined")
-    if e.gate == "profit-first" and criteria.ONE_N_7 not in keys:
-        raise ExperimentError(
-            f"{path}: profit-first compares with 1/N-7: define [benchmarks.{criteria.ONE_N_7}]"
-        )
+    if e.gate == "profit-first":
+        _check_profit_first(path, e)
     missing = set(criteria.NEEDS.get(e.gate, ())) - set(e.pools)
     if missing:
         raise ExperimentError(f"{path}: profile {e.gate} needs the pools {sorted(missing)}")
+
+
+def _check_profit_first(path: Path, e: Experiment) -> None:
+    """ADR-0022 fixes the comparison and the cash case; an experiment file can't loosen them."""
+    one_n_7 = next((b for b in e.benchmarks if b.key == criteria.ONE_N_7), None)
+    if one_n_7 is None:
+        raise ExperimentError(
+            f"{path}: profit-first compares with 1/N-7: define [benchmarks.{criteria.ONE_N_7}]"
+        )
+    if (one_n_7.universe, one_n_7.rebalance, one_n_7.join_closes) != ("v1-seven", "january", 0):
+        raise ExperimentError(
+            f"{path}: 1/N-7 is ADR-0022's: universe v1-seven, rebalance january, join_closes 0"
+        )
+    if e.cash[0] != "bankrate-0.25" or "none" not in e.cash:
+        raise ExperimentError(f"{path}: profit-first's base case is bankrate-0.25, with the 0% run reported")
 
 
 def spec_text(text: str) -> str:

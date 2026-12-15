@@ -472,7 +472,7 @@ def report(  # noqa: PLR0913 - the report's inputs
         f"at {ev.gate_costs} costs, {ev.figures.get('runs', 0):.0f} runs); "
         f"the trial log holds {logged} rows.",
         "",
-        f"## Gate: {'GO (criteria 1-3)' if o.go else 'NO-GO'}",
+        f"## Gate: {('GO (criteria 1-3)' if e.gate == 'trend-v1' else 'GO') if o.go else 'NO-GO'}",
         "| Criterion | Figures | Result |",
         "|---|---|---|",
         *[
@@ -486,8 +486,9 @@ def report(  # noqa: PLR0913 - the report's inputs
     ]
     for r in o.runs.values():
         s = summary(r.days, r.equity, r.rate)
+        cash = "" if len(e.cash) == 1 else f", cash {r.cash}"
         lines.append(
-            f"| {r.name} ({r.label}) | {r.costs} | {s['cagr']:.1%} | {s['volatility']:.1%} | "
+            f"| {r.name} ({r.label}){cash} | {r.costs} | {s['cagr']:.1%} | {s['volatility']:.1%} | "
             f"{s['sharpe']:.2f} | "
             f"{s['max_drawdown']:.1%} |"
         )
@@ -641,6 +642,8 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0911 - each refu
     try:
         data = load_data(args.data, e, cat)
         check_pins(e, data)
+        for cash in e.cash:
+            data.cash_percent(cash)  # a setting the export can't serve refuses before any run
     except (RunError, catalogue.CatalogueError) as error:
         return refuse(str(error))
     except KeyError as error:
