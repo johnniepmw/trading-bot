@@ -280,3 +280,5 @@ ceilings beyond what an accepted ADR-0023 adds; ML; running two strategies live 
   experiment files, catalogue, criteria (`trend-v1`) and `run_experiment.py`; trials 1 and 2
   replay with every figure identical. Profit-first, cash interest and the hold-out look follow.
 - 2026-12-14: step 2's thin slice merged (#111); its sub-plan moved to completed.
+- 2026-12-15: step 2's profit-first slice built ([sub-plan](2026-12-15-step2b-profit-first.md)):
+  ADR-0022's gate, cash interest and yearly 1/N in the experiment runner; the hold-out look follows.

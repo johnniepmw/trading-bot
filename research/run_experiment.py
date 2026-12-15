@@ -23,15 +23,26 @@ import subprocess
 import sys
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Any
 
 from research import catalogue, criteria
 from research import experiment as exp
-from research.criteria import BenchmarkSeries, Evaluation, Row, Run, per_day_sharpe, summary
+from research.criteria import (
+    NO_INTEREST,
+    BenchmarkSeries,
+    CashRate,
+    Evaluation,
+    Row,
+    Run,
+    excess_equity,
+    per_day_sharpe,
+    summary,
+)
 from research.validation import (
+    Window,
     load_bars_csv,
     longest_losing_run,
     longest_under_water,
@@ -58,10 +69,35 @@ class RunError(Exception):
 
 
 # --- the data ------------------------------------------------------------------------------
+CASH_TEXT = {
+    "none": "cash earns nothing",
+    "bankrate-0.25": "cash earns Bank Rate minus 0.25 points (never below 0); every Sharpe is over that rate",
+}
+BANK_RATE = "series/BANKRATE.csv"  # percent a year (the export's Bank of England IUDBEDR)
+BANK_RATE_SPREAD = 0.25  # ADR-0022: cash earns Bank Rate minus 0.25 points
+
+
 @dataclass(frozen=True)
 class Data:
     manifest_sha256: str
     history: dict[Instrument, list[Bar]]  # the experiment's universe, in its pools
+    others: dict[Instrument, list[Bar]] = field(default_factory=dict)  # benchmark-only funds
+    bank_rate: dict[date, float] | None = None  # percent a year, when the export has it
+
+    def cash_percent(self, setting: str) -> dict[date, float] | None:
+        """The engine's cash rate for a setting, percent a year; None: cash earns nothing."""
+        if setting == "none":
+            return None
+        if self.bank_rate is None:
+            raise RunError(f"cash setting {setting} needs {BANK_RATE} in the export")
+        return {d: max(v - BANK_RATE_SPREAD, 0.0) for d, v in self.bank_rate.items()}
+
+    def cash_rate(self, setting: str) -> CashRate:
+        percent = self.cash_percent(setting)
+        if percent is None:
+            return NO_INTEREST
+        days = tuple(sorted(percent))
+        return CashRate(days, tuple(percent[d] / 100 for d in days))
 
 
 def _sha256(path: Path) -> str:
@@ -102,21 +138,32 @@ def verify(folder: Path, cat: catalogue.Catalogue) -> tuple[dict[str, Any], str]
 def load_data(folder: Path, e: exp.Experiment, cat: catalogue.Catalogue) -> Data:
     manifest, sha = verify(folder, cat)
     tickers = cat.universe(e.universe)
+    extra = [t for b in e.benchmarks for t in cat.universe(b.universe) if t not in tickers]
     missing = sorted(set(tickers) - set(manifest["funds"]))
     if missing:
         raise RunError(f"the export lacks funds of universe {e.universe}: {missing}")
+    missing = sorted(set(extra) - set(manifest["funds"]))
+    if missing:
+        raise RunError(f"the export lacks benchmark funds: {missing}")
     pools = [cat.pool(p) for p in e.pools]
-    history = {}
-    for ticker in tickers:
+    loaded = {}
+    for ticker in dict.fromkeys([*tickers, *extra]):
         instrument = Instrument(ticker, Currency(manifest["funds"][ticker]["currency"]))
         bars = load_bars_csv(folder / "dev" / f"{ticker}.csv", instrument)
-        history[instrument] = [b for b in bars if any(p.holds(b.day) for p in pools)]
-        if not history[instrument]:
+        loaded[instrument] = [b for b in bars if any(p.holds(b.day) for p in pools)]
+        if not loaded[instrument]:
             raise RunError(f"{ticker} has no data in the pools {list(e.pools)}")
+    history = {i: bars for i, bars in loaded.items() if i.ticker in tickers}
     if e.common_start:  # every series from the first day all funds have
         start = max(bars[0].day for bars in history.values())
         history = {i: [b for b in bars if b.day >= start] for i, bars in history.items()}
-    return Data(sha, history)
+    others = {i: bars for i, bars in loaded.items() if i.ticker not in tickers}
+    rate_file = folder / "dev" / BANK_RATE
+    bank_rate = None
+    if rate_file.is_file():
+        with rate_file.open(newline="") as file:
+            bank_rate = {date.fromisoformat(r["date"]): float(r["value"]) for r in csv.DictReader(file)}
+    return Data(sha, history, others, bank_rate)
 
 
 def check_pins(e: exp.Experiment, data: Data) -> None:
@@ -133,15 +180,18 @@ def check_pins(e: exp.Experiment, data: Data) -> None:
 
 
 def evaluation_start(e: exp.Experiment, history: Mapping[Instrument, Sequence[Bar]]) -> date:
-    """The pinned date, or the first month end on which every fund has the experiment's closes."""
+    """The pinned date, or the first month end on which every fund (or `min_funds` of them) has
+    the experiment's closes."""
     if e.evaluation_start is not None:
         return e.evaluation_start
     days = sorted({b.day for bars in history.values() for b in bars})
     need = e.evaluation_closes or 0
+    funds = e.evaluation_min_funds or len(history)
     for month_end in sorted(month_end_days(days)):
-        if all(sum(1 for b in bars if b.day <= month_end) >= need for bars in history.values()):
+        ready = sum(1 for bars in history.values() if sum(1 for b in bars if b.day <= month_end) >= need)
+        if ready >= funds:
             return month_end
-    raise RunError(f"no month end with {need} closes for every fund")
+    raise RunError(f"no month end with {need} closes for {funds} funds")
 
 
 # --- runs ----------------------------------------------------------------------------------
@@ -162,11 +212,12 @@ def config_hash(e: exp.Experiment, cat: catalogue.Catalogue, spec: exp.RunSpec, 
     return hashlib.sha256(json.dumps(key, sort_keys=True, default=str).encode()).hexdigest()[:12]
 
 
-def _config(e: exp.Experiment, data: Data, costs: str) -> BacktestConfig:
+def _config(e: exp.Experiment, data: Data, costs: str, cash: str) -> BacktestConfig:
     return BacktestConfig(
         initial_cash=e.initial_cash,
         steps=dict.fromkeys(data.history, e.quantity_step),
         costs=CostModel(e.costs[costs]),
+        cash_rate=data.cash_percent(cash),
     )
 
 
@@ -174,7 +225,7 @@ def run_one(  # noqa: PLR0913, PLR0917 - one run's inputs
     e: exp.Experiment, data: Data, start: date, spec: exp.RunSpec, costs: str, cash: str
 ) -> tuple[Run, Result]:
     """The run's statistics, and the engine's full result (its decisions and fills) beside them."""
-    result = run(data.history, registry.build(e.strategy, spec.params), _config(e, data, costs))
+    result = run(data.history, registry.build(e.strategy, spec.params), _config(e, data, costs, cash))
     kept = [(d, float(v)) for d, v in result.equity if d >= start]
     return Run(
         f"{e.log_prefix}{spec.name}",
@@ -184,6 +235,7 @@ def run_one(  # noqa: PLR0913, PLR0917 - one run's inputs
         spec.params,
         [d for d, _ in kept],
         [v for _, v in kept],
+        data.cash_rate(e.cash[0]),  # every Sharpe is over the base case's rate (ADR-0022)
     ), result
 
 
@@ -215,16 +267,37 @@ def benchmarks(
     e: exp.Experiment, data: Data, cat: catalogue.Catalogue, start: date
 ) -> dict[str, BenchmarkSeries]:
     out = {}
+    funds = {**data.history, **data.others}
     for b in e.benchmarks:
         tickers = set(cat.universe(b.universe))
-        chosen = {
-            i: [x for x in bars if x.day >= start] for i, bars in data.history.items() if i.ticker in tickers
-        }
-        if {i.ticker for i in chosen} != tickers:
-            raise RunError(f"benchmark {b.key} needs funds outside the experiment's universe")
-        days, equity = criteria.equal_weight_held(chosen, float(e.initial_cash))
+        chosen = {i: bars for i, bars in funds.items() if i.ticker in tickers}
+        if b.rebalance == "january":
+            days, equity = criteria.equal_weight_yearly(
+                chosen, float(e.initial_cash), start=start, join_closes=b.join_closes
+            )
+        else:
+            held = {i: [x for x in bars if x.day >= start] for i, bars in chosen.items()}
+            days, equity = criteria.equal_weight_held(held, float(e.initial_cash))
         out[b.key] = BenchmarkSeries(b.name, b.short, days, equity)
     return out
+
+
+def five_year_windows(r: Run) -> list[Window]:
+    """Overlapping 5-year windows stepped yearly, plus one ending on the last day; Sharpe over
+    the run's cash rate, drawdown on its own equity."""
+
+    def windows(equity: Sequence[float]) -> list[Window]:
+        out = rolling_windows(r.days, equity, years=5, step_years=1)
+        last = window_ending(r.days, equity, years=5)
+        if last is not None and all(w.end != last.end for w in out):
+            out.append(last)  # the window's last year is inside a 5-year window too
+        return out
+
+    plain = windows(r.equity)
+    if not r.rate.days:
+        return plain
+    over = windows(excess_equity(r.days, r.equity, r.rate))
+    return [Window(p.start, p.end, o.sharpe, p.max_drawdown) for p, o in zip(plain, over, strict=True)]
 
 
 def risk_actions(base: Run, result: Result) -> Counter[str]:
@@ -304,7 +377,7 @@ def log_lines(e: exp.Experiment, cat: catalogue.Catalogue, runs: Sequence[Run], 
     specs = {f"{e.log_prefix}{s.name}": s for s in e.runs}
     pool = "+".join(e.pools)
     return "".join(
-        f"| {r.name} | {r.label} | {r.costs} | {dict(r.params)} | {per_day_sharpe(r.returns):.6f} | "
+        f"| {r.name} | {r.label} | {r.costs} | {dict(r.params)} | {per_day_sharpe(r.excess):.6f} | "
         f"{len(r.returns)} | {note} | {e.id} | {pool} | {r.cash} | "
         f"{config_hash(e, cat, specs[r.name], r.costs, r.cash)} |\n"
         for r in runs
@@ -344,12 +417,12 @@ def evaluate(
     gate_costs, base_cash = e.gate_costs, e.cash[0]
     base, base_result = done[(e.base.name, gate_costs, base_cash)]
     lookahead_ok = same_decisions_when_cut(
-        data.history, registry.build(e.strategy, e.base.params), _config(e, data, gate_costs), start
+        data.history,
+        registry.build(e.strategy, e.base.params),
+        _config(e, data, gate_costs, base_cash),
+        start,
     )
-    windows = rolling_windows(base.days, base.equity, years=5, step_years=1)
-    last = window_ending(base.days, base.equity, years=5)
-    if last is not None and all(w.end != last.end for w in windows):
-        windows.append(last)  # the window's last year is inside a 5-year window too
+    windows = five_year_windows(base)
     ev = Evaluation(
         base=base,
         neighbours=[runs[(n.name, gate_costs, base_cash)] for n in e.neighbours],
@@ -363,8 +436,10 @@ def evaluate(
         windows=windows,
         prior_gate=prior_gate,
         prior_all=prior_all,
+        rate=base.rate,
+        pools={p: (cat.pool(p).start, cat.pool(p).end) for p in e.pools},
     )
-    rows = criteria.evaluate(ev, e.gate)
+    rows = criteria.evaluate(ev, e.gate, e.claim)
     extra = {
         "streaks": streak_quantiles(base.returns, samples=e.samples, seed=e.seed, mean_block=e.block),
         "losing_months": longest_losing_run(monthly_returns(base.days, base.equity)),
@@ -392,12 +467,12 @@ def report(  # noqa: PLR0913 - the report's inputs
         f"{primary.days[0]}.",
         f"Runner commit {commit}; manifest SHA-256 {manifest_sha}; "
         f"bootstrap seed {e.seed}, {e.samples} samples,",
-        f"mean block {e.block} days. Starting capital £{e.initial_cash}; cash earns nothing.",
+        f"mean block {e.block} days. Starting capital £{e.initial_cash}; {CASH_TEXT[e.cash[0]]}.",
         f"Deflated Sharpe counts {prior}this run's ({ev.figures.get('configurations', 0):.0f} configurations "
         f"at {ev.gate_costs} costs, {ev.figures.get('runs', 0):.0f} runs); "
         f"the trial log holds {logged} rows.",
         "",
-        f"## Gate: {'GO (criteria 1-3)' if o.go else 'NO-GO'}",
+        f"## Gate: {('GO (criteria 1-3)' if e.gate == 'trend-v1' else 'GO') if o.go else 'NO-GO'}",
         "| Criterion | Figures | Result |",
         "|---|---|---|",
         *[
@@ -410,14 +485,15 @@ def report(  # noqa: PLR0913 - the report's inputs
         "|---|---|---|---|---|---|",
     ]
     for r in o.runs.values():
-        s = summary(r.days, r.equity)
+        s = summary(r.days, r.equity, r.rate)
+        cash = "" if len(e.cash) == 1 else f", cash {r.cash}"
         lines.append(
-            f"| {r.name} ({r.label}) | {r.costs} | {s['cagr']:.1%} | {s['volatility']:.1%} | "
+            f"| {r.name} ({r.label}){cash} | {r.costs} | {s['cagr']:.1%} | {s['volatility']:.1%} | "
             f"{s['sharpe']:.2f} | "
             f"{s['max_drawdown']:.1%} |"
         )
     for b in ev.benchmarks.values():
-        s = summary(base.days, b.equity)  # over the evaluation window's length, as trials 1 and 2 did
+        s = summary(b.days, b.equity, ev.rate)
         lines.append(
             f"| {b.name} | — | {s['cagr']:.1%} | {s['volatility']:.1%} | {s['sharpe']:.2f} | "
             f"{s['max_drawdown']:.1%} |"
@@ -430,6 +506,22 @@ def report(  # noqa: PLR0913 - the report's inputs
         "| 5-year window | Sharpe | Max drawdown |",
         "|---|---|---|",
         *[f"| {w.start} to {w.end} | {w.sharpe:.2f} | {w.max_drawdown:.1%} |" for w in ev.windows],
+        *[
+            line
+            for costs in e.costs
+            if costs != ev.gate_costs
+            for line in (
+                "",
+                f"At {costs} costs (for information):",
+                "",
+                "| 5-year window | Sharpe | Max drawdown |",
+                "|---|---|---|",
+                *[
+                    f"| {w.start} to {w.end} | {w.sharpe:.2f} | {w.max_drawdown:.1%} |"
+                    for w in five_year_windows(o.runs[(e.base.name, costs, e.cash[0])])
+                ],
+            )
+        ],
         "",
         f"- Longest losing streak: {o.extra['losing_months']} calendar months; longest under water: "
         f"{o.extra['under_water']} trading days.",
@@ -550,6 +642,8 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0911 - each refu
     try:
         data = load_data(args.data, e, cat)
         check_pins(e, data)
+        for cash in e.cash:
+            data.cash_percent(cash)  # a setting the export can't serve refuses before any run
     except (RunError, catalogue.CatalogueError) as error:
         return refuse(str(error))
     except KeyError as error:

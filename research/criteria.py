@@ -4,12 +4,18 @@ A criterion reads an `Evaluation` (the gate-cost runs, benchmarks and checks of 
 experiment) and returns a `Row`: what it tests, the figures, and pass, fail or None (not yet
 decidable, such as the hold-out before its one look). A profile is an ordered list of
 criteria: `trend-v1` is the original gate of trials 1 and 2 (docs/strategies/
-trend-long-or-cash.md). ADR-0022's `profit-first`, with each spec's own claim as criterion 3,
-follows in the next slice of the platform's step 2.
+trend-long-or-cash.md). `profit-first` is ADR-0022's: each spec's own claim (its `[[claim]]`
+rows) is criterion 3, and criterion 5 is CAGR and Sharpe above 1/N-7's.
+
+Sharpe is measured over the rate cash earns in the base case (ADR-0022: "Sharpe is measured
+over the rate used"): every Sharpe uses daily returns in excess of that day's cash return.
+With no interest the cash return is 0, so the trend-v1 figures are unchanged.
 """
 
 from __future__ import annotations
 
+import bisect
+import itertools
 import math
 import statistics
 from collections.abc import Callable, Mapping, Sequence
@@ -29,6 +35,41 @@ from research.validation import (
 from tradingbot.domain.market import Bar, Instrument, price_money
 
 TOLERANCE = 1e-9  # absorbs float rounding at a boundary, far below any real figure's precision
+DAYS_PER_YEAR = 365  # cash accrues per calendar day, as the engine credits it
+
+
+@dataclass(frozen=True)
+class CashRate:
+    """Cash's yearly rate as a fraction, the latest on or before each day; empty: no interest."""
+
+    days: tuple[date, ...] = ()
+    rates: tuple[float, ...] = ()
+
+    def on(self, day: date) -> float:
+        k = bisect.bisect_right(self.days, day) - 1
+        return self.rates[k] if k >= 0 else 0.0
+
+    def returns(self, days: Sequence[date]) -> list[float]:
+        """Each step's return on £1 of cash, accrued as the engine does: the previous session's
+        rate times the calendar days between sessions."""
+        return [self.on(a) * (b - a).days / DAYS_PER_YEAR for a, b in itertools.pairwise(days)]
+
+
+NO_INTEREST = CashRate()
+
+
+def excess_of(returns: Sequence[float], days: Sequence[date], rate: CashRate) -> list[float]:
+    if not rate.days:
+        return list(returns)
+    return [r - c for r, c in zip(returns, rate.returns(days), strict=True)]
+
+
+def excess_equity(days: Sequence[date], equity: Sequence[float], rate: CashRate) -> list[float]:
+    """An equity curve grown by the excess returns, so window Sharpes are over the cash rate."""
+    out = [equity[0]]
+    for r in excess_of(returns_of(equity), days, rate):
+        out.append(out[-1] * (1 + r))
+    return out
 
 
 @dataclass(frozen=True)
@@ -42,10 +83,15 @@ class Run:
     params: Mapping[str, Any]
     days: list[date]
     equity: list[float]
+    rate: CashRate = NO_INTEREST  # the rate its Sharpe is measured over (the base cash setting's)
 
     @property
     def returns(self) -> list[float]:
         return returns_of(self.equity)
+
+    @property
+    def excess(self) -> list[float]:
+        return excess_of(self.returns, self.days, self.rate)
 
 
 def per_day_sharpe(returns: Sequence[float]) -> float:
@@ -53,13 +99,13 @@ def per_day_sharpe(returns: Sequence[float]) -> float:
     return 0.0 if sd == 0 else statistics.fmean(returns) / sd
 
 
-def summary(days: Sequence[date], equity: Sequence[float]) -> dict[str, float]:
+def summary(days: Sequence[date], equity: Sequence[float], rate: CashRate = NO_INTEREST) -> dict[str, float]:
     years = (days[-1] - days[0]).days / 365.25
     returns = returns_of(equity)
     return {
         "cagr": (equity[-1] / equity[0]) ** (1 / years) - 1 if years > 0 else 0.0,
         "volatility": statistics.stdev(returns) * math.sqrt(TRADING_DAYS) if len(returns) > 1 else 0.0,
-        "sharpe": annual_sharpe(returns),
+        "sharpe": annual_sharpe(excess_of(returns, days, rate)),
         "max_drawdown": max_drawdown(equity),
         "years": years,
     }
@@ -88,6 +134,8 @@ class Evaluation:
     prior_gate: Sequence[float] = ()  # earlier experiments' logged per-day Sharpes, gate costs
     prior_all: Sequence[float] = ()
     holdout: Run | None = None  # the one look: statistics from the first hold-out session
+    rate: CashRate = NO_INTEREST  # the base cash setting's: every Sharpe is over it
+    pools: Mapping[str, tuple[date, date | None]] = field(default_factory=dict)  # name: [start, end)
     figures: dict[str, float] = field(default_factory=dict)  # filled in by the criteria
 
     @property
@@ -115,8 +163,8 @@ def lookahead(ev: Evaluation, *, label: str) -> Row:
 
 def stability(ev: Evaluation, *, label: str, min_fraction: float) -> Row:
     """Every neighbour reaches `min_fraction` of the base Sharpe; a base at or below zero fails."""
-    base = annual_sharpe(ev.base.returns)
-    sharpes = {n.name: annual_sharpe(n.returns) for n in ev.neighbours}
+    base = annual_sharpe(ev.base.excess)
+    sharpes = {n.name: annual_sharpe(n.excess) for n in ev.neighbours}
     ratios = {n: (v / base if base > 0 else 0.0) for n, v in sharpes.items()}
     ok = base > 0 and all(v >= min_fraction * base for v in sharpes.values())
     return Row(label, ", ".join(f"{n} {r:.0%}" for n, r in ratios.items()), ok)
@@ -125,10 +173,10 @@ def stability(ev: Evaluation, *, label: str, min_fraction: float) -> Row:
 def sharpe_and_deflated_sharpe_above(ev: Evaluation, *, label: str, sharpe: float, dsr: float) -> Row:
     """Sharpe above `sharpe`, and the Deflated Sharpe above `dsr` counting both the gate-cost
     configurations and every run (with earlier experiments' logged ones): both must pass."""
-    s = annual_sharpe(ev.base.returns)
-    configs = [*ev.prior_gate, *(per_day_sharpe(t.returns) for t in (ev.base, *ev.neighbours))]
-    runs = [*ev.prior_all, *(per_day_sharpe(t.returns) for t in (ev.base, *ev.neighbours, *ev.others))]
-    d_configs, d_runs = deflated_sharpe(ev.base.returns, configs), deflated_sharpe(ev.base.returns, runs)
+    s = annual_sharpe(ev.base.excess)
+    configs = [*ev.prior_gate, *(per_day_sharpe(t.excess) for t in (ev.base, *ev.neighbours))]
+    runs = [*ev.prior_all, *(per_day_sharpe(t.excess) for t in (ev.base, *ev.neighbours, *ev.others))]
+    d_configs, d_runs = deflated_sharpe(ev.base.excess, configs), deflated_sharpe(ev.base.excess, runs)
     ev.figures.update(dsr_configs=d_configs, dsr_runs=d_runs, configurations=len(configs), runs=len(runs))
     figures = (
         f"Sharpe {s:.2f}; DSR {d_configs:.3f} ({len(configs)} configurations), "
@@ -157,7 +205,7 @@ def holdout_no_worse_than_worst_window(ev: Evaluation, *, label: str) -> Row:
     drawdown no deeper than the deepest window's; None until the one look."""
     if ev.holdout is None or not ev.windows:
         return Row(label, "needs the hold-out", None)
-    s = summary(ev.holdout.days, ev.holdout.equity)
+    s = summary(ev.holdout.days, ev.holdout.equity, ev.holdout.rate)
     worst_sharpe = min(w.sharpe for w in ev.windows)
     worst_dd = max(w.max_drawdown for w in ev.windows)
     ok = s["sharpe"] >= worst_sharpe and s["max_drawdown"] <= worst_dd + TOLERANCE
@@ -168,6 +216,36 @@ def holdout_no_worse_than_worst_window(ev: Evaluation, *, label: str) -> Row:
     return Row(label, figures, ok)
 
 
+def beats_benchmark(
+    ev: Evaluation, *, label: str, benchmark: str, cagr: bool = True, sharpe: bool = True
+) -> Row:
+    """The base's CAGR and/or Sharpe strictly above the benchmark's over the same window."""
+    b = ev.benchmark(benchmark)
+    mine = summary(ev.base.days, ev.base.equity, ev.base.rate)
+    theirs = summary(b.days, b.equity, ev.rate)
+    parts, ok = [], True
+    if cagr:
+        parts.append(f"CAGR {mine['cagr']:.1%} against {b.short} {theirs['cagr']:.1%}")
+        ok = ok and mine["cagr"] > theirs["cagr"]
+    if sharpe:
+        parts.append(f"Sharpe {mine['sharpe']:.2f} against {b.short} {theirs['sharpe']:.2f}")
+        ok = ok and mine["sharpe"] > theirs["sharpe"]
+    return Row(label, "; ".join(parts), ok and bool(parts))
+
+
+def pool_sharpe_above(ev: Evaluation, *, label: str, pool: str, sharpe: float) -> Row:
+    """The base's Sharpe over its days inside one pool alone, strictly above `sharpe`; a window
+    with no such days fails, because the part must clear on its own."""
+    start, end = ev.pools[pool]
+    inside = [k for k, d in enumerate(ev.base.days) if d >= start and (end is None or d < end)]
+    if len(inside) < 3:  # noqa: PLR2004 - two returns at least
+        return Row(label, f"no days in the {pool} pool", False)
+    days = ev.base.days[inside[0] : inside[-1] + 1]
+    part = ev.base.equity[inside[0] : inside[-1] + 1]
+    s = summary(days, part, ev.base.rate)
+    return Row(label, f"Sharpe {s['sharpe']:.2f} from {days[0]} to {days[-1]}", s["sharpe"] > sharpe)
+
+
 CRITERIA: Mapping[str, Criterion] = {
     "lookahead": lookahead,
     "stability": stability,
@@ -175,11 +253,18 @@ CRITERIA: Mapping[str, Criterion] = {
     "bootstrap_dd95_at_most": bootstrap_dd95_at_most,
     "max_dd_at_most": max_dd_at_most,
     "holdout_no_worse_than_worst_window": holdout_no_worse_than_worst_window,
+    "beats_benchmark": beats_benchmark,
+    "pool_sharpe_above": pool_sharpe_above,
 }
 
+CLAIM = "claim"  # where a profile puts the experiment's own criterion 3 rows
+# A claim must always decide: the hold-out row waits for its look (None), which go() skips
+CLAIMABLE = frozenset(CRITERIA) - {"holdout_no_worse_than_worst_window", "lookahead"}
 
-def profile(name: str, gate_costs: str) -> list[tuple[str, dict[str, Any]]]:
-    """The profile's criteria in order, as (criterion, params) pairs."""
+
+def profile(name: str, gate_costs: str) -> list[tuple[str, dict[str, Any]] | str]:
+    """The profile's criteria in order, as (criterion, params) pairs; CLAIM marks where the
+    experiment's claim rows go."""
     look = (
         "lookahead",
         {
@@ -217,14 +302,44 @@ def profile(name: str, gate_costs: str) -> list[tuple[str, dict[str, Any]]]:
             {"label": "3. Maximum drawdown at most two-thirds of 1/N's", "fraction": 2 / 3},
         )
         return [look, stable, first, second, third, fourth]
+    if name == "profit-first":
+        no_deeper = (
+            "max_dd_at_most",
+            {"label": "3. Maximum drawdown no deeper than 1/N-7's", "fraction": 1.0, "benchmark": ONE_N_7},
+        )
+        fifth = (
+            "beats_benchmark",
+            {"label": f"5. CAGR and Sharpe above 1/N-7's ({gate_costs} costs)", "benchmark": ONE_N_7},
+        )
+        untouched = (
+            "pool_sharpe_above",
+            {
+                "label": "Untouched period (before 2014-06-09) on its own: Sharpe above 0.5",
+                "pool": "untouched",
+                "sharpe": 0.5,
+            },
+        )
+        return [look, stable, first, second, CLAIM, no_deeper, fifth, untouched, fourth]
     raise KeyError(f"unknown gate profile {name!r}; known: {sorted(PROFILES)}")
 
 
-PROFILES = frozenset({"trend-v1"})  # profit-first (ADR-0022) arrives with Spec A's needs
+PROFILES = frozenset({"trend-v1", "profit-first"})
+ONE_N_7 = "1n7"  # the benchmark key profit-first needs: ADR-0022's 1/N-7
+NEEDS: Mapping[str, tuple[str, ...]] = {"profit-first": ("untouched",)}  # pools a profile reads
 
 
-def evaluate(ev: Evaluation, gate: str) -> list[Row]:
-    return [CRITERIA[name](ev, **params) for name, params in profile(gate, ev.gate_costs)]
+def evaluate(ev: Evaluation, gate: str, claim: Sequence[Mapping[str, Any]] = ()) -> list[Row]:
+    rows = []
+    for item in profile(gate, ev.gate_costs):
+        if isinstance(item, str):  # CLAIM: the spec's own criterion 3, in its file's order
+            rows += [
+                CRITERIA[str(c["criterion"])](ev, **{k: v for k, v in c.items() if k != "criterion"})
+                for c in claim
+            ]
+            continue
+        name, params = item
+        rows.append(CRITERIA[name](ev, **params))
+    return rows
 
 
 def go(rows: Sequence[Row]) -> bool:
@@ -248,3 +363,35 @@ def equal_weight_held(
     common = sorted(set.intersection(*(set(c) for c in closes.values())))
     shares = {i: initial / len(closes) / c[common[0]] for i, c in closes.items()}
     return common, [sum(shares[i] * c[d] for i, c in closes.items()) for d in common]
+
+
+def equal_weight_yearly(
+    history: Mapping[Instrument, Sequence[Bar]], initial: float, *, start: date, join_closes: int
+) -> tuple[list[date], list[float]]:
+    """1/N from `start`, no costs (ADR-0022's 1/N-7 and Spec A's own 1/N): equal weights in the
+    funds that have joined, reset at the first session of each year and whenever a fund joins.
+    A fund joins once it has `join_closes` closes (at least one); a fund with no close on a day
+    is valued at its last close."""
+    closes = _gbp_closes(history)
+    days = sorted({d for c in closes.values() for d in c})
+    count = dict.fromkeys(closes, 0)
+    last: dict[Instrument, float] = {}
+    units: dict[Instrument, float] = {}
+    value, year = initial, None
+    out_days, out = [], []
+    for day in days:
+        for i, c in closes.items():
+            if day in c:
+                count[i] += 1
+                last[i] = c[day]
+        if day < start:
+            continue
+        if units:
+            value = sum(u * last[i] for i, u in units.items())
+        joined = [i for i in closes if count[i] >= max(join_closes, 1)]
+        if joined and (day.year != year or set(joined) != set(units)):
+            units = {i: value / len(joined) / last[i] for i in joined}
+        year = day.year
+        out_days.append(day)
+        out.append(value)
+    return out_days, out
