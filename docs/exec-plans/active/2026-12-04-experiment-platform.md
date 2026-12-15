@@ -213,6 +213,13 @@ Shadow runs of Specs A and B start when step 3 lands, whatever the backtests sho
   by about 2–3% a year, and no proxy covers those years (RWO failed in `--list`). Step 2's
   catalogue starts IWDP there, and the property bucket has no history before it. A data
   choice, not a change to Spec A or ADR-0022.
+- 2026-12-15, owner (the default): the Deflated Sharpe trial count for Specs A–D. Each spec's
+  experiment file pins N as trials 1 and 2's 14 configurations plus every configuration of
+  Specs A, B, C (C1 and C2) and D, each counted once at 2x costs, whatever order the specs
+  run in (as the specs' gate interpretations say). The spread of Sharpes comes from the
+  configurations already in the trial log, each counted once at 2x; configurations of specs
+  not yet run count in N but not in the spread. A spec that adds configurations after an
+  earlier spec ran changes nothing already logged; later files pin the larger N.
 - Each new strategy goes in through the plug-in contract. The `optimize` skill rules in
   AGENTS.md still apply.
 
