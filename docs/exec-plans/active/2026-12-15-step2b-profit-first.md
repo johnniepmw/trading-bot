@@ -45,6 +45,14 @@ files and plug-ins are steps 4 and 5; this slice gives them the gate.
   (0 for 1/N-7: "a fund joins when its history starts"; 252 for Spec A's own 1/N: "equal
   weights in the eligible buckets"); that day every holding is reset to equal weights, as in
   January. Missing closes (a US proxy on a London holiday) carry the last close forward.
+- **Benchmark Sharpes** are over the same cash rate as the base, and a benchmark's CAGR is
+  timed on its own days (a 1/N held from its first common close may start later than the
+  window); in trials 1 and 2 they are the same days, so their figures don't move.
+- **Windows at every cost level** are reported (Spec A's validation step 4); the gate still
+  reads the gate-cost windows. Trials 1 and 2's replayed reports gain a 1x table.
+- **Earlier logged Sharpes** (trials 1 and 2) are over no interest, which is what those runs
+  earned; later experiments' rows are over their base cash rate. The Deflated Sharpe uses them
+  as logged.
 - **The untouched part** is the base run's days in the `untouched` pool (before 2014-06-09);
   with no such days the row fails, because the ADR requires that part to clear on its own.
 
@@ -58,3 +66,9 @@ files and plug-ins are steps 4 and 5; this slice gives them the gate.
 7. Docs: ARCHITECTURE.md line, parent progress line.
 
 ## Progress log
+- 2026-12-15: steps 1–6 built (commit be9c1ae): `bankrate-0.25` cash, excess Sharpe, `january`
+  benchmarks with `join_closes`, `min_funds`, `beats_benchmark`, `pool_sharpe_above`, claim
+  rows and the `profit-first` profile, windows per cost level. `tests/research/test_profit_first.py`
+  (28 tests) covers P1–P7. `make check-fast`: 1862 passed. Replay of trials 1 and 2 on the
+  pinned export: both NO-GO, every figure as in the 2026-12-14 replay; the only additions are
+  the 1x windows tables; trial log unchanged (`cmp`).
