@@ -1,8 +1,8 @@
 # Experiment platform step 2, second slice: the profit-first gate
 
-- **Status**: active
-- **Parent**: [experiment platform plan](2026-12-04-experiment-platform.md), Order of work step 2
-- **Branch / PR**: claude/platform-step2b-* / (this PR)
+- **Status**: shipped (#114 merged 2026-12-15)
+- **Parent**: [experiment platform plan](../active/2026-12-04-experiment-platform.md), Order of work step 2
+- **Branch / PR**: claude/platform-step2b-* / #114
 - **Risk class**: standard (`research/`, `tests/research/`, docs); no `universe.toml`,
   `.importlinter` or `src/` change
 - **Started**: 2026-12-15
@@ -85,3 +85,13 @@ files and plug-ins are steps 4 and 5; this slice gives them the gate.
   row; an unservable cash setting refuses before any run; the runs table names each run's cash
   setting; GO's heading follows the profile. 40 tests in `test_profit_first.py`; `make
   check-fast`: 1874 passed.
+
+## Outcome
+The experiment runner runs ADR-0022's `profit-first` gate; P1–P7 met (#114). Trials 1 and 2
+replay unchanged. Specs A and B can be written as experiment files once their data is uploaded.
+
+## Learnings
+- A new risk-free adjustment must reach every Sharpe, including the ones inside derived
+  statistics (the Deflated Sharpe); the reviewer caught the one place it didn't.
+- Where an ADR fixes an input (the benchmark, the base cash case), the loader should enforce
+  it, or an experiment file can quietly loosen the gate.
