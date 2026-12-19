@@ -378,3 +378,33 @@ def test_a_log_without_a_final_newline_gets_its_rows_on_their_own_lines(export: 
     log.write_text(log.read_text().rstrip("\n"))
     assert run_main(path, export, tmp_path, "--rerun-reason", "a fixed bug") == 0
     assert all(line.count("|") in {8, 12} for line in log.read_text().splitlines()[2:])
+
+
+# --- Spec A: a fund's research history can start later than its file -------------------------
+def test_a_fund_start_drops_that_funds_earlier_bars_only(export: Path, trial_1: exp.Experiment) -> None:
+    cut = replace(trial_1, fund_starts={"VUKE": date(2020, 3, 2)}, common_start=False)
+    data = rx.load_data(export, cut, catalogue.load())
+    firsts = {i.ticker: bars[0].day for i, bars in data.history.items()}
+    assert firsts["VUKE"] == date(2020, 3, 2)
+    assert firsts["IGLT"] == date(2020, 1, 1)
+
+
+def test_fund_starts_are_read_from_the_file(tmp_path: Path) -> None:
+    path = experiment_file(tmp_path)
+    path.write_text(path.read_text() + "\n[fund_starts]\nVUKE = 2020-03-02\n")
+    assert exp.load(path).fund_starts == {"VUKE": date(2020, 3, 2)}
+
+
+def test_a_fund_start_for_a_fund_the_experiment_never_loads_is_refused(tmp_path: Path) -> None:
+    path = experiment_file(tmp_path)
+    path.write_text(path.read_text() + "\n[fund_starts]\nCMOP = 2020-03-02\n")
+    with pytest.raises(exp.ExperimentError, match="fund_starts"):
+        exp.load(path)
+
+
+def test_a_fund_start_changes_the_configuration_hash(trial_1: exp.Experiment) -> None:
+    cat = catalogue.load()
+    cut = replace(trial_1, fund_starts={"VUKE": date(2020, 3, 2)})
+    assert rx.config_hash(cut, cat, cut.base, "2x", "none") != rx.config_hash(
+        trial_1, cat, trial_1.base, "2x", "none"
+    )

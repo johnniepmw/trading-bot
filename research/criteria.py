@@ -133,6 +133,7 @@ class Evaluation:
     windows: Sequence[Window] = ()
     prior_gate: Sequence[float] = ()  # earlier experiments' logged per-day Sharpes, gate costs
     prior_all: Sequence[float] = ()
+    trials: int | None = None  # a pinned N of configurations (planned ones included)
     holdout: Run | None = None  # the one look: statistics from the first hold-out session
     rate: CashRate = NO_INTEREST  # the base cash setting's: every Sharpe is over it
     pools: Mapping[str, tuple[date, date | None]] = field(default_factory=dict)  # name: [start, end)
@@ -172,16 +173,15 @@ def stability(ev: Evaluation, *, label: str, min_fraction: float) -> Row:
 
 def sharpe_and_deflated_sharpe_above(ev: Evaluation, *, label: str, sharpe: float, dsr: float) -> Row:
     """Sharpe above `sharpe`, and the Deflated Sharpe above `dsr` counting both the gate-cost
-    configurations and every run (with earlier experiments' logged ones): both must pass."""
+    configurations and every run (with earlier experiments' logged ones): both must pass. A
+    pinned `ev.trials` sets the configurations' N; their logged Sharpes still give the spread."""
     s = annual_sharpe(ev.base.excess)
     configs = [*ev.prior_gate, *(per_day_sharpe(t.excess) for t in (ev.base, *ev.neighbours))]
     runs = [*ev.prior_all, *(per_day_sharpe(t.excess) for t in (ev.base, *ev.neighbours, *ev.others))]
-    d_configs, d_runs = deflated_sharpe(ev.base.excess, configs), deflated_sharpe(ev.base.excess, runs)
-    ev.figures.update(dsr_configs=d_configs, dsr_runs=d_runs, configurations=len(configs), runs=len(runs))
-    figures = (
-        f"Sharpe {s:.2f}; DSR {d_configs:.3f} ({len(configs)} configurations), "
-        f"{d_runs:.3f} ({len(runs)} runs)"
-    )
+    n = len(configs) if ev.trials is None else max(ev.trials, len(configs))  # a rerun can add more
+    d_configs, d_runs = deflated_sharpe(ev.base.excess, configs, n), deflated_sharpe(ev.base.excess, runs)
+    ev.figures.update(dsr_configs=d_configs, dsr_runs=d_runs, configurations=n, runs=len(runs))
+    figures = f"Sharpe {s:.2f}; DSR {d_configs:.3f} ({n} configurations), {d_runs:.3f} ({len(runs)} runs)"
     return Row(label, figures, s > sharpe and d_configs > dsr and d_runs > dsr)
 
 

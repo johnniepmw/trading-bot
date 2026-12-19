@@ -150,7 +150,8 @@ def load_data(folder: Path, e: exp.Experiment, cat: catalogue.Catalogue) -> Data
     for ticker in dict.fromkeys([*tickers, *extra]):
         instrument = Instrument(ticker, Currency(manifest["funds"][ticker]["currency"]))
         bars = load_bars_csv(folder / "dev" / f"{ticker}.csv", instrument)
-        loaded[instrument] = [b for b in bars if any(p.holds(b.day) for p in pools)]
+        start = e.fund_starts.get(ticker, date.min)
+        loaded[instrument] = [b for b in bars if b.day >= start and any(p.holds(b.day) for p in pools)]
         if not loaded[instrument]:
             raise RunError(f"{ticker} has no data in the pools {list(e.pools)}")
     history = {i: bars for i, bars in loaded.items() if i.ticker in tickers}
@@ -209,6 +210,8 @@ def config_hash(e: exp.Experiment, cat: catalogue.Catalogue, spec: exp.RunSpec, 
         "initial_cash": str(e.initial_cash),
         "step": str(e.quantity_step),
     }
+    if e.fund_starts:  # only when set, so earlier experiments' logged hashes stay valid
+        key["fund_starts"] = {t: d.isoformat() for t, d in sorted(e.fund_starts.items())}
     return hashlib.sha256(json.dumps(key, sort_keys=True, default=str).encode()).hexdigest()[:12]
 
 
@@ -436,6 +439,7 @@ def evaluate(
         windows=windows,
         prior_gate=prior_gate,
         prior_all=prior_all,
+        trials=e.trials,
         rate=base.rate,
         pools={p: (cat.pool(p).start, cat.pool(p).end) for p in e.pools},
     )

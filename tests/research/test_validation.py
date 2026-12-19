@@ -178,6 +178,19 @@ def test_deflated_sharpe_by_hand() -> None:
     )
 
 
+def test_deflated_sharpe_by_hand_with_a_pinned_trial_count() -> None:
+    # as above, but N pinned at 34 with the spread still from the three logged Sharpes:
+    # E[max] = 0.02 * (0.422784 * 1.889510 + 0.577216 * 2.296629) = 0.042490
+    # z = (0.497494 - 0.042490) * sqrt(99) = 4.527229 ; Phi(z) = 0.99999701
+    value = deflated_sharpe([0.03, -0.01] * 50, trial_sharpes=[0.02, 0.04, 0.06], trials=34)
+    assert value == pytest.approx(0.99999701, abs=1e-8)
+
+
+def test_a_pinned_trial_count_below_the_logged_sharpes_is_refused() -> None:
+    with pytest.raises(ValueError, match="trials"):
+        deflated_sharpe([0.03, -0.01] * 50, trial_sharpes=[0.02, 0.04, 0.06], trials=2)
+
+
 def test_drawdown_quantile_is_the_q_quantile_of_bootstrapped_depths() -> None:
     rng = random.Random(3)  # noqa: S311 - synthetic returns
     returns = [rng.gauss(0.0003, 0.01) for _ in range(400)]

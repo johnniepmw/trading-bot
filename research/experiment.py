@@ -83,6 +83,8 @@ class Experiment:
     samples: int
     block: int
     pins: dict[str, Any] = field(default_factory=dict)
+    trials: int | None = None  # the Deflated Sharpe's pinned N of configurations, if any
+    fund_starts: dict[str, date] = field(default_factory=dict)  # research history from, per fund
     conditions: str = ""
     reference: str = ""
 
@@ -101,6 +103,12 @@ def _run_spec(name: str, raw: dict[str, Any], base: dict[str, Any] | None = None
     if not isinstance(label, str) or not label:
         raise ExperimentError(f"{name}: a label is required")
     return RunSpec(name, label, {**(base or {}), **given})
+
+
+def _a_date(value: object) -> date:
+    if not isinstance(value, date):
+        raise TypeError(f"{value!r} is not a date")
+    return value
 
 
 def load(path: Path, cat: catalogue.Catalogue | None = None) -> Experiment:  # noqa: PLR0912 - one check per field
@@ -158,6 +166,8 @@ def load(path: Path, cat: catalogue.Catalogue | None = None) -> Experiment:  # n
             samples=int(boot["samples"]),
             block=int(boot["block"]),
             pins=dict(raw.get("pins", {})),
+            trials=int(dsr["trials"]) if "trials" in dsr else None,
+            fund_starts={str(k): _a_date(v) for k, v in raw.get("fund_starts", {}).items()},
             conditions=str(raw.get("conditions", "")).strip(),
             reference=str(raw.get("reference", "")),
         )
@@ -196,6 +206,19 @@ def load(path: Path, cat: catalogue.Catalogue | None = None) -> Experiment:  # n
         raise ExperimentError(f"{path}: the id must be the file's name ({path.stem})")
     if not re.fullmatch(r"[0-9a-f]{7,40}", experiment.frozen_at):
         raise ExperimentError(f"{path}: frozen_at is a commit hash")
+    loaded = {
+        t
+        for u in (experiment.universe, *(b.universe for b in experiment.benchmarks))
+        for t in cat.universe(u)
+    }
+    if set(experiment.fund_starts) - loaded:
+        raise ExperimentError(f"{path}: fund_starts names funds the experiment never loads")
+    configurations = experiment.prior_gate_runs + len(experiment.runs)
+    if experiment.trials is not None and experiment.trials < configurations:
+        raise ExperimentError(
+            f"{path}: deflated_sharpe.trials {experiment.trials} is below the {configurations} "
+            "configurations already counted (earlier experiments' and this one's)"
+        )
     _check_gate(path, experiment)
     return experiment
 
