@@ -1,14 +1,17 @@
 """Run an experiment file: its runs, the trial log, the gate and a report (ADR-0021).
 
     PYTHONPATH=src uv run python -m research.run_experiment experiments/<id>.toml \\
-        --data <export folder> --report <file.md> [--replay | --rerun-reason TEXT]
+        --data <export folder> --report <file.md> [--replay | --rerun-reason TEXT] \\
+        [--minutes <SPY minute export folder>]
 
 `<export folder>` holds the owner's export (`manifest.json`, `dev/`); it never enters the repo
 (the data vendors' terms; the repo is public, ADR-0014) and must not hold `holdout/`, so a run
 can't read the hold-out. The runner refuses a spec changed since the experiment froze it and a
 second run of a logged experiment without a reason (a rerun is a new trial). `--replay` reruns
 a logged experiment to check the code reproduces it, and logs nothing. Only summary statistics
-leave this script. This is the only research module that drives the backtest engine besides the
+leave this script. An `engine = "intraday"` experiment also reads a minute export (`--minutes`,
+the same rules) and runs on `research/intraday/`; the research export still serves 1/N-7 and
+Bank Rate. This is the only research module that drives the backtest engine besides the
 old `run_backtest.py` (contract 7's exemptions).
 """
 
@@ -41,6 +44,9 @@ from research.criteria import (
     per_day_sharpe,
     summary,
 )
+from research.intraday import bars as minute_bars
+from research.intraday import momentum
+from research.intraday.simulate import Simulation, same_positions_when_poisoned, simulate
 from research.validation import (
     Window,
     load_bars_csv,
@@ -84,6 +90,7 @@ class Data:
     history: dict[Instrument, list[Bar]]  # the experiment's universe, in its pools
     others: dict[Instrument, list[Bar]] = field(default_factory=dict)  # benchmark-only funds
     bank_rate: dict[date, float] | None = None  # percent a year, when the export has it
+    minutes: minute_bars.MinuteExport | None = None  # intraday experiments' instrument
 
     def cash_percent(self, setting: str) -> dict[date, float] | None:
         """The engine's cash rate for a setting, percent a year; None: cash earns nothing."""
@@ -136,10 +143,10 @@ def verify(folder: Path, cat: catalogue.Catalogue) -> tuple[dict[str, Any], str]
     return manifest, _sha256(folder / "manifest.json")
 
 
-def load_data(folder: Path, e: exp.Experiment, cat: catalogue.Catalogue) -> Data:
+def load_data(folder: Path, e: exp.Experiment, cat: catalogue.Catalogue, minutes: Path | None = None) -> Data:
     manifest, sha = verify(folder, cat)
-    tickers = cat.universe(e.universe)
-    extra = [t for b in e.benchmarks for t in cat.universe(b.universe) if t not in tickers]
+    tickers = cat.universe(e.universe) if e.universe else ()
+    extra = [t for b in e.benchmarks if b.universe for t in cat.universe(b.universe) if t not in tickers]
     missing = sorted(set(tickers) - set(manifest["funds"]))
     if missing:
         raise RunError(f"the export lacks funds of universe {e.universe}: {missing}")
@@ -169,6 +176,16 @@ def load_data(folder: Path, e: exp.Experiment, cat: catalogue.Catalogue) -> Data
     if rate_file.is_file():
         with rate_file.open(newline="") as file:
             bank_rate = {date.fromisoformat(r["date"]): float(r["value"]) for r in csv.DictReader(file)}
+    if e.engine == "intraday":
+        if minutes is None:
+            raise RunError(f"{e.id} is an intraday experiment: give its minute export with --minutes")
+        try:
+            loaded_minutes = minute_bars.load(minutes, cat.hold_out_start)
+        except minute_bars.IntradayDataError as error:
+            raise RunError(f"minute export: {error}") from error
+        return Data(sha, history, others, bank_rate, loaded_minutes)
+    if minutes is not None:
+        raise RunError(f"{e.id} is a daily experiment: --minutes is for intraday ones")
     return Data(sha, history, others, bank_rate)
 
 
@@ -180,9 +197,13 @@ def check_pins(e: exp.Experiment, data: Data) -> None:
     funds = [i.ticker for i in data.history]
     if "funds" in pins and funds != list(pins["funds"]):
         raise RunError(f"{e.id} is pinned to the funds {list(pins['funds'])} in that order, not {funds}")
-    first = min(b.day for bars in data.history.values() for b in bars)
-    if "series_start" in pins and first != pins["series_start"]:
-        raise RunError(f"{e.id} expects the series to start {pins['series_start']}, not {first}")
+    if "series_start" in pins:
+        first = min(b.day for bars in data.history.values() for b in bars)
+        if first != pins["series_start"]:
+            raise RunError(f"{e.id} expects the series to start {pins['series_start']}, not {first}")
+    minutes_sha = data.minutes.manifest_sha256 if data.minutes else None
+    if "minutes_manifest_sha256" in pins and minutes_sha != pins["minutes_manifest_sha256"]:
+        raise RunError(f"{e.id} is pinned to another minute export (manifest {(minutes_sha or '')[:12]})")
 
 
 def evaluation_start(e: exp.Experiment, history: Mapping[Instrument, Sequence[Bar]]) -> date:
@@ -204,6 +225,19 @@ def evaluation_start(e: exp.Experiment, history: Mapping[Instrument, Sequence[Ba
 def config_hash(e: exp.Experiment, cat: catalogue.Catalogue, spec: exp.RunSpec, costs: str, cash: str) -> str:
     """Canonical JSON of the run's configuration, hashed; the data (manifest) and evaluation start
     are in the report, not the hash, so equal hashes are equal configurations."""
+    if e.engine == "intraday":
+        return _hash(
+            {
+                "engine": e.engine,
+                "strategy": e.strategy,
+                "params": spec.params,
+                "cost": str(e.costs[costs]),
+                "cash": cash,
+                "instrument": e.instrument,
+                "evaluation_start": str(e.evaluation_start),
+                "initial_cash": str(e.initial_cash),
+            }
+        )
     key = {
         "strategy": e.strategy,
         "params": spec.params,
@@ -219,6 +253,10 @@ def config_hash(e: exp.Experiment, cat: catalogue.Catalogue, spec: exp.RunSpec, 
         key["fund_starts"] = {t: d.isoformat() for t, d in sorted(e.fund_starts.items())}
     if e.calendar:
         key["calendar"] = sorted(e.calendar)  # the union: order is no part of it
+    return _hash(key)
+
+
+def _hash(key: Mapping[str, Any]) -> str:
     return hashlib.sha256(json.dumps(key, sort_keys=True, default=str).encode()).hexdigest()[:12]
 
 
@@ -283,14 +321,26 @@ def same_decisions_when_cut(
     )
 
 
-def benchmarks(
-    e: exp.Experiment, data: Data, cat: catalogue.Catalogue, start: date, *, exposure: float = 0.0
+def benchmarks(  # noqa: PLR0913 - the benchmarks' inputs
+    e: exp.Experiment,
+    data: Data,
+    cat: catalogue.Catalogue,
+    start: date,
+    *,
+    exposure: float = 0.0,
+    unconditional: Simulation | None = None,
 ) -> dict[str, BenchmarkSeries]:
     """Each benchmark from `start`; a static mix holds `exposure` (the base run's average) of an
-    earlier one and the rest in cash at the base cash rate."""
+    earlier one and the rest in cash at the base cash rate; an unconditional benchmark is the
+    intraday rule's run taking every entry, given."""
     out: dict[str, BenchmarkSeries] = {}
     funds = {**data.history, **data.others}
     for b in e.benchmarks:
+        if b.rebalance == "unconditional":
+            if unconditional is None:
+                raise RunError(f"benchmark {b.key} needs the intraday rule's unconditional run")
+            out[b.key] = BenchmarkSeries(b.name, b.short, unconditional.days, unconditional.equity)
+            continue
         if b.rebalance == "static-mix":
             base_series = out[b.of]
             mixed = criteria.static_mix(
@@ -444,6 +494,8 @@ def evaluate(
     prior_gate: Sequence[float] = (),
     prior_all: Sequence[float] = (),
 ) -> Outcome:
+    if e.engine == "intraday":
+        return evaluate_intraday(e, data, cat, prior_gate=prior_gate, prior_all=prior_all)
     start = evaluation_start(e, data.history)
     done = {
         (spec.name, costs, cash): run_one(e, data, start, spec, costs, cash)
@@ -490,6 +542,88 @@ def evaluate(
     return Outcome(runs, ev, rows, min(b.day for bars in data.history.values() for b in bars), extra)
 
 
+def run_intraday(  # noqa: PLR0913, PLR0917 - one run's inputs
+    e: exp.Experiment, data: Data, start: date, spec: exp.RunSpec, costs: str, cash: str
+) -> tuple[Run, Simulation]:
+    """An intraday run's statistics, and its simulation (outcomes, traded value) beside them."""
+    if data.minutes is None:
+        raise RunError(f"{e.id} needs its minute export")
+    sim = simulate(
+        data.minutes.sessions,
+        momentum.build(e.strategy, spec.params),
+        start=start,
+        cost=float(e.costs[costs]),
+        rate=data.cash_rate(cash),
+        initial=float(e.initial_cash),
+    )
+    name = f"{e.log_prefix}{spec.name}"
+    return Run(
+        name, spec.label, costs, cash, spec.params, sim.days, sim.equity, data.cash_rate(e.cash[0])
+    ), sim
+
+
+def evaluate_intraday(
+    e: exp.Experiment,
+    data: Data,
+    cat: catalogue.Catalogue,
+    *,
+    prior_gate: Sequence[float] = (),
+    prior_all: Sequence[float] = (),
+) -> Outcome:
+    """As `evaluate`, on the intraday harness: the curve starts at the close before the
+    window's first session, and the benchmarks start there too."""
+    if data.minutes is None or e.evaluation_start is None:
+        raise RunError(f"{e.id} needs its minute export and a pinned evaluation start")
+    start, sessions = e.evaluation_start, data.minutes.sessions
+    done = {
+        (spec.name, costs, cash): run_intraday(e, data, start, spec, costs, cash)
+        for spec in e.runs
+        for cash in e.cash
+        for costs in e.costs
+    }
+    runs = {k: r for k, (r, _) in done.items()}
+    gate_costs, base_cash = e.gate_costs, e.cash[0]
+    base, base_sim = done[(e.base.name, gate_costs, base_cash)]
+    rule = momentum.build(e.strategy, e.base.params)
+    unconditional = simulate(
+        sessions,
+        replace(rule, always_long=True),
+        start=start,
+        cost=float(e.costs[gate_costs]),
+        rate=data.cash_rate(base_cash),
+        initial=float(e.initial_cash),
+    )
+    ev = Evaluation(
+        base=base,
+        neighbours=[runs[(n.name, gate_costs, base_cash)] for n in e.neighbours],
+        others=[r for k, r in runs.items() if (k[1], k[2]) != (gate_costs, base_cash)],
+        benchmarks=benchmarks(e, data, cat, base.days[0], unconditional=unconditional),
+        gate_costs=gate_costs,
+        samples=e.samples,
+        seed=e.seed,
+        block=e.block,
+        lookahead_ok=same_positions_when_poisoned(sessions, rule, start),
+        windows=five_year_windows(base),
+        prior_gate=prior_gate,
+        prior_all=prior_all,
+        trials=e.trials,
+        rate=base.rate,
+        pools={p: (cat.pool(p).start, cat.pool(p).end) for p in e.pools},
+    )
+    years = max((base.days[-1] - base.days[0]).days / 365.25, 1e-9)
+    extra = {
+        "streaks": streak_quantiles(base.returns, samples=e.samples, seed=e.seed, mean_block=e.block),
+        "losing_months": longest_losing_run(monthly_returns(base.days, base.equity)),
+        "under_water": longest_under_water(base.equity),
+        "risk": Counter(base_sim.outcomes),
+        "risk_heading": "| Session (window) | Sessions |",
+        "turnover": (base_sim.traded / statistics.fmean(base.equity) / years, base_sim.costs),
+        "funds": 1,
+        "series": e.instrument,
+    }
+    return Outcome(runs, ev, criteria.evaluate(ev, e.gate, e.claim), sessions[0].day, extra)
+
+
 def report(  # noqa: PLR0913 - the report's inputs
     o: Outcome, e: exp.Experiment, *, manifest_sha: str, commit: str, logged: int, spec_note: str
 ) -> str:
@@ -501,12 +635,13 @@ def report(  # noqa: PLR0913 - the report's inputs
         counted = ev.figures.get("logged", 0)
         n = ev.figures.get("configurations", 0)
         configurations = f"{counted:.0f} configurations logged so far, N pinned at {n:.0f} with planned ones"
+    series = o.extra.get("series", f"all {o.extra['funds']} funds")
     lines = [
         f"# {e.title}",
         "",
         f"Experiment `{e.id}` (`experiments/{e.path.name}`), spec `{e.spec}` "
         f"frozen at {e.frozen_at}{spec_note}.",
-        f"Series start {o.history_start} (all {o.extra['funds']} funds); evaluation window {base.days[0]} to "
+        f"Series start {o.history_start} ({series}); evaluation window {base.days[0]} to "
         f"{base.days[-1]} ({summary(base.days, base.equity)['years']:.1f} years); {primary.short} from "
         f"{primary.days[0]}.",
         f"Runner commit {commit}; manifest SHA-256 {manifest_sha}; "
@@ -575,7 +710,7 @@ def report(  # noqa: PLR0913 - the report's inputs
         f"- Turnover {yearly:.0%} of equity a year; costs £{paid:.2f} in all."
         + (f" For comparison, {e.reference}." if e.reference else ""),
         "",
-        "| Risk layer's reason | Orders |",
+        o.extra.get("risk_heading", "| Risk layer's reason | Orders |"),
         "|---|---|",
         *[f"| {reason} | {count} |" for reason, count in sorted(risk.items())],
     ]
@@ -625,7 +760,7 @@ def usage_error(args: argparse.Namespace) -> str:
     reason = args.rerun_reason
     if reason and (not reason.strip() or any(c in reason for c in "|\r\n")):
         return "--rerun-reason is one line of text without '|' (it is a trial-log cell)"
-    if args.data.resolve().is_relative_to(ROOT):
+    if any(f is not None and f.resolve().is_relative_to(ROOT) for f in (args.data, args.minutes)):
         return "the data folder is inside the repository: keep it outside (the vendors' terms)"
     if not tree_is_clean():
         return (
@@ -645,6 +780,9 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0911 - each refu
         "--data", type=Path, required=True, help="the verified export folder (outside the repo)"
     )
     parser.add_argument("--report", type=Path, required=True, help="where to write the report")
+    parser.add_argument(
+        "--minutes", type=Path, help="intraday experiments: the verified minute export (outside the repo)"
+    )
     parser.add_argument("--trial-log", type=Path, default=TRIAL_LOG)
     once = parser.add_mutually_exclusive_group()
     once.add_argument(
@@ -684,7 +822,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0911 - each refu
     if ran and not (args.rerun_reason or args.replay):
         return refuse(f"{e.id} already has logged runs: a rerun needs --rerun-reason (it is a new trial)", 2)
     try:
-        data = load_data(args.data, e, cat)
+        data = load_data(args.data, e, cat, args.minutes)
         check_pins(e, data)
         for cash in e.cash:
             data.cash_percent(cash)  # a setting the export can't serve refuses before any run

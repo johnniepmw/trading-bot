@@ -19,13 +19,15 @@ from pathlib import Path
 from typing import Any
 
 from research import catalogue, criteria
+from research.intraday import momentum
 from tradingbot.strategy import registry
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPERIMENTS = ROOT / "experiments"
 # "none": cash earns nothing; "bankrate-0.25": Bank Rate minus 0.25 points, floored at 0 (ADR-0022)
 CASH_SETTINGS = frozenset({"none", "bankrate-0.25"})
-REBALANCES = frozenset({"never", "january", "static-mix"})
+REBALANCES = frozenset({"never", "january", "static-mix", "unconditional"})
+ENGINES = frozenset({"daily", "intraday"})  # the backtest engine, or research/intraday's harness
 RESULTS_HEADING = "## Results"
 
 
@@ -47,8 +49,10 @@ class Benchmark:
     key: str
     name: str  # as the report's table shows it
     short: str  # as the gate's figures show it
-    universe: str
-    rebalance: str  # "never": bought at the first common close; "january": yearly, funds join
+    universe: str  # "" for "unconditional"
+    # "never": bought at the first common close; "january": yearly, funds join; "unconditional"
+    # (intraday): the experiment's rule taking every entry, at the gate's costs and base cash
+    rebalance: str
     join_closes: int = 0  # "january": a fund joins once it has this many closes
     of: str = ""  # "static-mix": the earlier benchmark mixed with cash at the base run's exposure
 
@@ -89,6 +93,8 @@ class Experiment:
     calendar: tuple[str, ...] = ()  # universe funds whose sessions (together) number the strategy's days
     conditions: str = ""
     reference: str = ""
+    engine: str = "daily"
+    instrument: str = ""  # intraday: the one instrument its minute export holds
 
     @property
     def gate_costs(self) -> str:
@@ -119,7 +125,7 @@ def _a_date(value: object) -> date:
     return value
 
 
-def load(path: Path, cat: catalogue.Catalogue | None = None) -> Experiment:  # noqa: PLR0912 - one check per field
+def load(path: Path, cat: catalogue.Catalogue | None = None) -> Experiment:
     try:
         raw = tomllib.loads(path.read_text())
     except (OSError, tomllib.TOMLDecodeError) as error:
@@ -142,7 +148,9 @@ def load(path: Path, cat: catalogue.Catalogue | None = None) -> Experiment:  # n
             strategy=str(raw["strategy"]),
             base=base,
             neighbours=neighbours,
-            universe=str(raw["universe"]),
+            universe=str(
+                raw["universe"] if raw.get("engine", "daily") == "daily" else raw.get("universe", "")
+            ),
             pools=tuple(str(p) for p in raw["pools"]),
             common_start=bool(raw.get("common_start", False)),
             evaluation_start=start if isinstance(start, date) else None,
@@ -151,7 +159,7 @@ def load(path: Path, cat: catalogue.Catalogue | None = None) -> Experiment:  # n
             if isinstance(start, dict) and "min_funds" in start
             else None,
             initial_cash=Decimal(str(raw["initial_cash"])),
-            quantity_step=Decimal(str(raw["quantity_step"])),
+            quantity_step=Decimal(str(raw["quantity_step"] if raw.get("engine", "daily") == "daily" else 0)),
             costs=costs,
             cash=tuple(str(c) for c in raw["cash"]),
             benchmarks=tuple(
@@ -159,7 +167,7 @@ def load(path: Path, cat: catalogue.Catalogue | None = None) -> Experiment:  # n
                     str(k),
                     str(b["name"]),
                     str(b.get("short", k)),
-                    str(b["universe"]),
+                    str(b.get("universe", "")),
                     str(b["rebalance"]),
                     int(b.get("join_closes", 0)),
                     str(b.get("of", "")),
@@ -180,20 +188,14 @@ def load(path: Path, cat: catalogue.Catalogue | None = None) -> Experiment:  # n
             calendar=_tickers(raw.get("calendar", [])),
             conditions=str(raw.get("conditions", "")).strip(),
             reference=str(raw.get("reference", "")),
+            engine=str(raw.get("engine", "daily")),
+            instrument=str(raw.get("instrument", "")),
         )
     except (KeyError, TypeError, ValueError, ArithmeticError) as error:
         raise ExperimentError(f"{path}: missing or malformed field ({error!r})") from None
     if experiment.evaluation_start is None and experiment.evaluation_closes is None:
         raise ExperimentError(f"{path}: evaluation_start is a date or {{ closes = N }}")
-    try:
-        for run in experiment.runs:
-            registry.build(experiment.strategy, run.params)
-        for name in (experiment.universe, *(b.universe for b in experiment.benchmarks)):
-            cat.universe(name)
-        for pool in experiment.pools:
-            cat.pool(pool)
-    except (KeyError, ValueError, TypeError, catalogue.CatalogueError) as error:
-        raise ExperimentError(f"{path}: {error}") from None
+    _check_names(path, experiment, cat)
     if catalogue.HOLDOUT in experiment.pools:
         raise ExperimentError(f"{path}: the hold-out is read only by the one-look flag, never as a pool")
     if not costs or any(not (c.is_finite() and 0 <= c < 1) for c in costs.values()):
@@ -221,17 +223,58 @@ def load(path: Path, cat: catalogue.Catalogue | None = None) -> Experiment:  # n
     return experiment
 
 
+def _check_names(path: Path, e: Experiment, cat: catalogue.Catalogue) -> None:
+    """The engine, the strategy and its params, the universes and the pools are known."""
+    if e.engine not in ENGINES:
+        raise ExperimentError(f"{path}: engine is one of {sorted(ENGINES)}")
+    if e.engine == "intraday":
+        _check_intraday(path, e)
+    try:
+        for run in e.runs:
+            if e.engine == "intraday":
+                momentum.build(e.strategy, run.params)
+            else:
+                registry.build(e.strategy, run.params)
+        universes = [e.universe] if e.engine == "daily" else []
+        for name in (*universes, *(b.universe for b in e.benchmarks if b.rebalance != "unconditional")):
+            cat.universe(name)
+        for pool in e.pools:
+            cat.pool(pool)
+    except (KeyError, ValueError, TypeError, catalogue.CatalogueError) as error:
+        raise ExperimentError(f"{path}: {error}") from None
+
+
+def _check_intraday(path: Path, e: Experiment) -> None:
+    """An intraday experiment trades one instrument from its own export, over a pinned window."""
+    if not e.instrument or e.universe or e.calendar or e.fund_starts or e.common_start:
+        raise ExperimentError(
+            f"{path}: an intraday experiment names its instrument, and no universe, calendar, "
+            "fund_starts or common_start"
+        )
+    if e.evaluation_start is None:
+        raise ExperimentError(f"{path}: an intraday experiment pins its evaluation_start date")
+
+
 def _check_counts_and_funds(path: Path, e: Experiment, cat: catalogue.Catalogue) -> None:
     """The pinned trial count, `[fund_starts]`, the calendar fund and static mixes against the
     rest of the file."""
+    for b in e.benchmarks:
+        if (b.rebalance == "unconditional") != (not b.universe) or (
+            b.rebalance == "unconditional" and e.engine != "intraday"
+        ):
+            raise ExperimentError(
+                f"{path}: benchmark {b.key}: an unconditional benchmark (intraday only) has no "
+                "universe; every other names one"
+            )
     for k, b in enumerate(e.benchmarks):
         held = {x.key for x in e.benchmarks[:k] if x.rebalance != "static-mix"}
         if b.rebalance == "static-mix" and b.of not in held:
             raise ExperimentError(f"{path}: a static-mix benchmark names an earlier, held benchmark in `of`")
-    loaded = {t for u in (e.universe, *(b.universe for b in e.benchmarks)) for t in cat.universe(u)}
+    named = [u for u in (e.universe, *(b.universe for b in e.benchmarks)) if u]
+    loaded = {t for u in named for t in cat.universe(u)}
     if set(e.fund_starts) - loaded:
         raise ExperimentError(f"{path}: fund_starts names funds the experiment never loads")
-    if set(e.calendar) - set(cat.universe(e.universe)):
+    if e.calendar and set(e.calendar) - set(cat.universe(e.universe)):
         raise ExperimentError(f"{path}: the calendar funds {list(e.calendar)} must be in {e.universe}")
     configurations = e.prior_gate_runs + len(e.runs)
     if e.trials is not None and e.trials < configurations:
@@ -259,8 +302,10 @@ def _check_gate(path: Path, e: Experiment) -> None:
             raise ExperimentError(f"{path}: claim {c['label']!r}: {error}") from None
         if "benchmark" in c and c["benchmark"] not in keys:
             raise ExperimentError(f"{path}: claim benchmark {c['benchmark']!r} is not defined")
-    if e.gate == "profit-first":
+    if e.gate in {"profit-first", "profit-first-intraday"}:
         _check_profit_first(path, e)
+    if (e.gate == "profit-first-intraday") != (e.engine == "intraday"):
+        raise ExperimentError(f"{path}: intraday experiments, and only they, use profit-first-intraday")
     missing = set(criteria.NEEDS.get(e.gate, ())) - set(e.pools)
     if missing:
         raise ExperimentError(f"{path}: profile {e.gate} needs the pools {sorted(missing)}")

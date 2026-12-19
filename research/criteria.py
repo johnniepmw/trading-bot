@@ -157,9 +157,9 @@ class Row:
 Criterion = Callable[..., Row]
 
 
-def lookahead(ev: Evaluation, *, label: str) -> Row:
+def lookahead(ev: Evaluation, *, label: str, same: str = "same decisions and fills") -> Row:
     ok = ev.lookahead_ok
-    return Row(label, "same decisions and fills" if ok else "decisions differ", ok)
+    return Row(label, same if ok else "decisions differ", ok)
 
 
 def stability(ev: Evaluation, *, label: str, min_fraction: float) -> Row:
@@ -304,7 +304,7 @@ def profile(name: str, gate_costs: str) -> list[tuple[str, dict[str, Any]] | str
             {"label": "3. Maximum drawdown at most two-thirds of 1/N's", "fraction": 2 / 3},
         )
         return [look, stable, first, second, third, fourth]
-    if name == "profit-first":
+    if name in {"profit-first", "profit-first-intraday"}:
         no_deeper = (
             "max_dd_at_most",
             {"label": "3. Maximum drawdown no deeper than 1/N-7's", "fraction": 1.0, "benchmark": ONE_N_7},
@@ -321,11 +321,23 @@ def profile(name: str, gate_costs: str) -> list[tuple[str, dict[str, Any]] | str
                 "sharpe": 0.5,
             },
         )
+        if (
+            name == "profit-first-intraday"
+        ):  # ADR-0022's untouched period is for daily specs' pre-2014 history
+            look = (
+                "lookahead",
+                {
+                    "label": "Lookahead: every position is the same with the session's bars from the "
+                    "signal time on, and its close, scaled up or down",
+                    "same": "same positions",
+                },
+            )
+            return [look, stable, first, second, CLAIM, no_deeper, fifth, fourth]
         return [look, stable, first, second, CLAIM, no_deeper, fifth, untouched, fourth]
     raise KeyError(f"unknown gate profile {name!r}; known: {sorted(PROFILES)}")
 
 
-PROFILES = frozenset({"trend-v1", "profit-first"})
+PROFILES = frozenset({"trend-v1", "profit-first", "profit-first-intraday"})
 ONE_N_7 = "1n7"  # the benchmark key profit-first needs: ADR-0022's 1/N-7
 NEEDS: Mapping[str, tuple[str, ...]] = {"profit-first": ("untouched",)}  # pools a profile reads
 
