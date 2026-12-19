@@ -71,7 +71,9 @@ class BacktestConfig:
     # calendar knows them (ADR-0021); None means the history's own days.
     calendar: Sequence[date] | None = None
     # Size a fund with no session on a decision day (a US-listed proxy on a London-only day) from
-    # its last close; it fills at its next open. Off: such a fund isn't traded that decision.
+    # its last close; it fills at its next real open. Off: such a fund isn't traded that decision.
+    # No age limit: meant for funds that trade to the run's end (a fund whose history stops
+    # would be quoted at its final close and its buys would wait unfilled).
     quote_last_close: bool = False
 
 

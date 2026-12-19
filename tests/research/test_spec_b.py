@@ -101,3 +101,10 @@ def test_the_lookahead_check_lets_an_entry_decision_see_the_calendar_ahead() -> 
     history = {i: [Bar(i, d, 100.0 + k, 100.0 + k) for k, d in enumerate(days)] for i in SLEEVE}
     config = BacktestConfig(Decimal(1000), dict.fromkeys(SLEEVE, Decimal("0.001")))
     assert rx.same_decisions_when_cut(history, TurnStrategy(), config, days[0])
+
+
+def test_a_calendar_turns_on_last_close_sizing_and_its_absence_leaves_it_off() -> None:
+    no_data = rx.Data("", {})
+    assert rx._config(exp.load(SPEC_B), no_data, "2x", "none").quote_last_close
+    trial_1 = exp.load(rx.ROOT / "experiments" / "trial-1.toml")
+    assert not rx._config(trial_1, no_data, "2x", "none").quote_last_close

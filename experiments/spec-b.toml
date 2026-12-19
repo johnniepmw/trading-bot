@@ -21,8 +21,8 @@ Conditions: the sleeve was chosen in 2026 from funds still trading (survivorship
 chosen from first dates only before any prices were examined, and are spliced under the funds'
 own histories in the export (EMIM's before 2014 and VUSA's before 2002 are US-listed, so their
 opens are New York opens); the window's days are London trading days (the sessions of VUKE and
-VERX), and a US proxy without a session on a window day is sized from its last close and trades
-at its next session; the run ends on 2022-12-30, day -1 of December, so the last entry isn't
+VERX), and a fund without a session on a window day (a US proxy, or VUKE on the export's missing
+2008-02-27/28) is sized from its last close and trades at its next session; the run ends on 2022-12-30, day -1 of December, so the last entry isn't
 decided (the calendar ends there); 1/N-7 pays no costs and
 rebalances each January and whenever a fund joins; the sleeve's buy-and-hold pays no costs and
 is bought on the evaluation start; the static mix holds the base run's average invested share

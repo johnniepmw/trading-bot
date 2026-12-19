@@ -218,7 +218,7 @@ def config_hash(e: exp.Experiment, cat: catalogue.Catalogue, spec: exp.RunSpec, 
     if e.fund_starts:  # only when set, so earlier experiments' logged hashes stay valid
         key["fund_starts"] = {t: d.isoformat() for t, d in sorted(e.fund_starts.items())}
     if e.calendar:
-        key["calendar"] = list(e.calendar)
+        key["calendar"] = sorted(e.calendar)  # the union: order is no part of it
     return hashlib.sha256(json.dumps(key, sort_keys=True, default=str).encode()).hexdigest()[:12]
 
 
