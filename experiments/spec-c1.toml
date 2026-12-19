@@ -81,3 +81,4 @@ block = 20
 
 [pins]   # the owner's research export (history-export-2026-12-06-6)
 manifest_sha256 = "ab5859c746e3f69d4d25935e60093f2e49c58897c2f9c7dc9594043652f119c1"
+minutes_manifest_sha256 = "3d5f85d943f78218b1d54df084b7ccbf1a5b956ea2608c8fbc760c39344dd0b5"   # the owner's SPY export (spy-export-2026-12-08-accepted)
