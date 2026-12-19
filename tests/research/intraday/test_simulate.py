@@ -65,6 +65,14 @@ def test_cash_earns_the_previous_sessions_rate_per_calendar_day_before_the_trade
     assert sim.equity == pytest.approx([1000.0, first, first * 1.0001])
 
 
+def test_a_rate_change_applies_from_the_session_after_it() -> None:
+    # the new rate is set on Monday: the weekend accrues at Thursday's rate, Monday to Tuesday at Monday's
+    rate = CashRate((date(2015, 1, 1), date(2016, 1, 4)), (0.0365, 0.073))
+    sim = simulate(SESSIONS[:3], C1, start=date(2016, 1, 4), cost=0.0, rate=rate, initial=1000.0)
+    first = 1000.0 * (1 + 0.0001 * 4) * 1.01
+    assert sim.equity == pytest.approx([1000.0, first, first * 1.0002])
+
+
 def test_the_curve_needs_a_session_before_the_window() -> None:
     with pytest.raises(ValueError, match="session before"):
         simulate(SESSIONS[1:], C1, start=date(2016, 1, 4), cost=0.0, rate=NO_INTEREST, initial=1000.0)

@@ -101,7 +101,8 @@ def test_the_unconditional_version_is_long_even_after_a_falling_morning() -> Non
 
 
 def test_the_view_holds_only_bars_that_started_before_the_signal_time() -> None:
-    v = m.view(session(), 100.0, time(10, 0))
+    s = session()
+    v = m.view(Session(s.day, s.close, {**s.minutes, time(10, 0): Minute(1, 1, 1)}), 100.0, time(10, 0))
     assert sorted(v.minutes) == [time(9, 30), time(9, 59)]
 
 

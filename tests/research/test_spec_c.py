@@ -8,10 +8,12 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+from research.intraday.simulate import simulate
 
 from research import catalogue, criteria
 from research import experiment as exp
 from research import run_experiment as rx
+from research.intraday import momentum
 from tests.research.intraday.export import synthetic_days, write_minute_export
 from tests.research.test_profit_first import with_bank_rate
 from tests.research.test_run_backtest import write_export
@@ -125,6 +127,25 @@ def test_a_run_of_spec_c1_reports_its_claim_and_logs_32_rows(
     assert "| flat: early close | 2 |" in report  # 2020-11-27 and 2020-12-24
     assert len(rows) == 32
     assert all("| spec-c1 | seen |" in r for r in rows)
+
+
+def test_the_unconditional_benchmark_takes_every_entry_at_the_gate_costs_and_base_cash(
+    exports: tuple[Path, Path], tmp_path: Path
+) -> None:
+    research, minutes = exports
+    e, cat = exp.load(synthetic(SPEC_C1, tmp_path)), catalogue.load()
+    data = rx.load_data(research, e, cat, minutes)
+    assert data.minutes is not None
+    outcome = rx.evaluate(e, data, cat)
+    expected = simulate(
+        data.minutes.sessions,
+        momentum.params_from({"always_long": True}),
+        start=date(2020, 3, 2),
+        cost=0.0002,
+        rate=data.cash_rate("bankrate-0.25"),
+        initial=1000.0,
+    )
+    assert outcome.evaluation.benchmarks["unconditional"].equity == expected.equity
 
 
 @pytest.mark.usefixtures("experiments_here")

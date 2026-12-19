@@ -5,7 +5,9 @@ experiment) and returns a `Row`: what it tests, the figures, and pass, fail or N
 decidable, such as the hold-out before its one look). A profile is an ordered list of
 criteria: `trend-v1` is the original gate of trials 1 and 2 (docs/strategies/
 trend-long-or-cash.md). `profit-first` is ADR-0022's: each spec's own claim (its `[[claim]]`
-rows) is criterion 3, and criterion 5 is CAGR and Sharpe above 1/N-7's.
+rows) is criterion 3, and criterion 5 is CAGR and Sharpe above 1/N-7's. `profit-first-intraday`
+is the same without the untouched-period row (ADR-0022 point 5 is for daily specs' pre-2014
+history; Spec C's window starts in 2016), with the intraday harness's lookahead check.
 
 Sharpe is measured over the rate cash earns in the base case (ADR-0022: "Sharpe is measured
 over the rate used"): every Sharpe uses daily returns in excess of that day's cash return.
