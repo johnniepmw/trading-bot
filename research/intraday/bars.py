@@ -8,8 +8,9 @@ reads `dev/` only: `holdout/` and any session on or after the hold-out start are
 
 Early closes (13:00) come from NYSE's published calendar, listed below: the export's
 post-market minutes fill an early close's afternoon, so the clock can't tell one. The data
-checks the list both ways: an unlisted session whose regular-hours afternoon volume is a small
-fraction of its morning's, or a listed one whose isn't, is refused.
+checks the list both ways: an unlisted session whose 13:30-15:59 volume is a small fraction of
+its 09:30-12:59 volume, or a listed one whose isn't, is refused. (On the owner's 2016-2022
+export: at most 12.4% on listed early closes, at least 37.2% on every other session.)
 """
 
 from __future__ import annotations
@@ -31,6 +32,9 @@ NEW_YORK = ZoneInfo("America/New_York")
 OPEN = time(9, 30)
 CLOSE = time(16, 0)
 AFTERNOON = time(13, 0)  # an early close's last regular bar starts at 12:59
+# the volume check's afternoon starts half an hour later: an early close's 13:00 minutes carry its
+# closing prints (in the owner's export, up to a fifth of the morning's volume)
+QUIET_FROM = time(13, 30)
 # NYSE's 13:00 early closes, 2016-2025 (the day after Thanksgiving, 3 July and 24 December when
 # they fall on a weekday session); full closures have no bars and need no list
 EARLY_CLOSES = frozenset(
@@ -59,7 +63,7 @@ EARLY_CLOSES = frozenset(
         "2025-12-24",
     )
 )
-EARLY_CLOSE_VOLUME = 0.2  # afternoon volume below this share of the morning's: an early close
+EARLY_CLOSE_VOLUME = 0.2  # 13:30-15:59 volume below this share of 09:30-12:59's: an early close
 
 
 class IntradayDataError(Exception):
@@ -180,7 +184,7 @@ def _check_early_closes(by_day: Mapping[date, Mapping[time, Minute]], early_clos
         raise IntradayDataError(f"listed early closes that are not sessions in the data: {missing}")
     for day, bars in by_day.items():
         morning = sum(m.volume for t, m in bars.items() if t < AFTERNOON)
-        afternoon = sum(m.volume for t, m in bars.items() if t >= AFTERNOON)
+        afternoon = sum(m.volume for t, m in bars.items() if t >= QUIET_FROM)
         quiet = afternoon < EARLY_CLOSE_VOLUME * morning
         if quiet and day not in early_closes:
             raise IntradayDataError(

@@ -6,7 +6,8 @@ earns its signed move from the entry bar's open to the official close on the who
 (a GBP-per-point bet: no FX), paying the per-side cost on the entry notional and on the exit
 notional. Early closes, sessions missing a price the rule needs, and the first session (no
 previous close) are flat. The curve starts at the close of the session before the window, so
-the first session's trade counts.
+the first session's trade counts; or, when the data starts in the window, at its first session's
+close, a session the rule can't trade.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from research.intraday.bars import Minute, Session
 from research.intraday.momentum import MomentumParams, side, view
 
 LONG, SHORT = "long", "short"
+MAX_LATE_START = 4  # calendar days: data may start after the window's start date by a weekend or holiday
 FLAT_SIGNAL, FLAT_EARLY, FLAT_MISSING = "flat: signal", "flat: early close", "flat: missing bar"
 
 
@@ -46,11 +48,14 @@ def decide(sessions: Sequence[Session], k: int, p: MomentumParams) -> tuple[str,
 
 
 def first_index(sessions: Sequence[Session], start: date) -> int:
-    """The first window session's index; the session before it anchors the curve."""
+    """The first window session to trade; the session before it anchors the curve. When the data
+    starts in the window, its first session has no previous close, can't trade, and anchors."""
     k = next((k for k, s in enumerate(sessions) if s.day >= start), None)
-    if k is None or k == 0:
-        raise ValueError(f"the data needs a session before {start} and one on or after it")
-    return k
+    if k is None or (k == 0 and len(sessions) < 2):  # noqa: PLR2004 - an anchor and a session
+        raise ValueError(f"the data has no session to trade from {start}")
+    if k == 0 and (sessions[0].day - start).days > MAX_LATE_START:
+        raise ValueError(f"the data starts {sessions[0].day}, after the window's start {start}")
+    return max(k, 1)
 
 
 def simulate(  # noqa: PLR0913 - one run's inputs

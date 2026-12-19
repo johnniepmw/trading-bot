@@ -90,6 +90,19 @@ def _volume_rows(day: date, afternoon: float) -> list[dict[str, str]]:
     ]
 
 
+def test_an_early_closes_closing_prints_in_its_1300_half_hour_do_not_count_as_trading() -> None:
+    # 2016-11-25 in the real export: the 13:00 minute carries the 13:00 close's prints
+    day = date(2016, 11, 25)
+    daily = [{"t_utc": utc(day, time(0, 0)), "close": "1"}]
+    rows = [
+        {"t_utc": utc(day, time(10, 0)), "open": "1", "close": "1", "volume": "1000"},
+        {"t_utc": utc(day, time(13, 0)), "open": "1", "close": "1", "volume": "400"},
+        {"t_utc": utc(day, time(14, 0)), "open": "1", "close": "1", "volume": "30"},
+    ]
+    (session,) = bars.sessions_from(daily, rows, HOLD_OUT, frozenset({day}))
+    assert session.early_close
+
+
 def test_an_unlisted_session_with_a_quiet_afternoon_is_refused() -> None:
     daily = [{"t_utc": utc(date(2016, 3, 14), time(0, 0)), "close": "1"}]
     with pytest.raises(IntradayDataError, match="early close that isn't listed"):
