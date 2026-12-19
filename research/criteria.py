@@ -180,7 +180,9 @@ def sharpe_and_deflated_sharpe_above(ev: Evaluation, *, label: str, sharpe: floa
     runs = [*ev.prior_all, *(per_day_sharpe(t.excess) for t in (ev.base, *ev.neighbours, *ev.others))]
     n = len(configs) if ev.trials is None else max(ev.trials, len(configs))  # a rerun can add more
     d_configs, d_runs = deflated_sharpe(ev.base.excess, configs, n), deflated_sharpe(ev.base.excess, runs)
-    ev.figures.update(dsr_configs=d_configs, dsr_runs=d_runs, configurations=n, runs=len(runs))
+    ev.figures.update(
+        dsr_configs=d_configs, dsr_runs=d_runs, configurations=n, logged=len(configs), runs=len(runs)
+    )
     figures = f"Sharpe {s:.2f}; DSR {d_configs:.3f} ({n} configurations), {d_runs:.3f} ({len(runs)} runs)"
     return Row(label, figures, s > sharpe and d_configs > dsr and d_runs > dsr)
 

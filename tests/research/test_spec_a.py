@@ -30,7 +30,7 @@ def test_spec_a_is_tested_against_the_spec_as_frozen() -> None:
     assert exp.spec_unchanged(exp.load(SPEC_A))
 
 
-@pytest.fixture(autouse=True)
+@pytest.fixture
 def experiments_here(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(exp, "EXPERIMENTS", tmp_path)
     monkeypatch.setattr(rx, "tree_is_clean", lambda: True)
@@ -48,6 +48,7 @@ def synthetic_spec_a(folder: Path) -> Path:
     return path
 
 
+@pytest.mark.usefixtures("experiments_here")
 def test_a_run_of_spec_a_reports_its_claim_and_the_pinned_trial_count(tmp_path: Path) -> None:
     rotation = [t for t in catalogue.load().universe("rotation-15") if t not in FUNDS]
     export = with_bank_rate(write_export(tmp_path / "export", extra=dict.fromkeys(rotation, "GBP")))
@@ -59,3 +60,4 @@ def test_a_run_of_spec_a_reports_its_claim_and_the_pinned_trial_count(tmp_path: 
     assert "| 3. Maximum drawdown no deeper than its own 1/N's (2x costs) |" in report
     assert "(34 configurations)" in report
     assert len(log.read_text().splitlines()[2:]) == 5 * 4 * 2  # configurations x costs x cash
+    assert "5 logged configurations, N pinned at 34 with planned ones" in report

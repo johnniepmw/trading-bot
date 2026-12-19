@@ -13,7 +13,7 @@ import re
 import subprocess
 import tomllib
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -106,7 +106,7 @@ def _run_spec(name: str, raw: dict[str, Any], base: dict[str, Any] | None = None
 
 
 def _a_date(value: object) -> date:
-    if not isinstance(value, date):
+    if not isinstance(value, date) or isinstance(value, datetime):
         raise TypeError(f"{value!r} is not a date")
     return value
 

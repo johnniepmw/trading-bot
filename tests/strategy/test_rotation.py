@@ -72,10 +72,35 @@ def test_a_fund_short_of_the_eligible_closes_is_never_chosen() -> None:
 
 
 def test_a_tie_goes_to_the_longer_history() -> None:
+    long_fund, long_bars = fund("Z_LONG", 0.001)
+    short_fund = Instrument("A_SHORT", Currency.GBP)  # sorts first, so only the length can pick Z_LONG
+    short_bars = [Bar(short_fund, b.day, b.open, b.close) for b in long_bars[-290:]]  # the same scores
     tops = [fund("T1", 0.002), fund("T2", 0.002), fund("T3", 0.002)]
-    funds = [*ten(*[0.0] * 7), fund("SHORT", 0.001, n=290), fund("LONG", 0.001), *tops]
+    funds = [*ten(*[0.0] * 7), (short_fund, short_bars), (long_fund, long_bars), *tops]
     weights = {i.ticker: w for i, w in RotationStrategy().targets(view(*funds)).weights.items()}
-    assert (weights["LONG"], weights["SHORT"]) == (0.25, 0)
+    assert (weights["Z_LONG"], weights["A_SHORT"]) == (0.25, 0)
+
+
+def test_a_fund_with_exactly_253_closes_is_eligible() -> None:
+    funds = [*ten(*[0.0] * 7), fund("NEW", 0.002, n=ELIGIBLE_CLOSES)]
+    details = RotationStrategy().targets(view(*funds)).details
+    assert {i.ticker: d["held"] for i, d in details.items()}["NEW"] is True
+
+
+def test_cash_compounds_each_rate_over_the_funds_own_window() -> None:
+    i, bars = fund("A", 0.001)
+    rates = {date(2018, 1, 1): 5.0, DAYS[-50]: 0.0}  # 5% until 49 sessions before the decision
+    strategy = registry.build("rotation", {"windows": [63]})
+    details = strategy.targets(view((i, bars), *ten(*[0.0] * 7), cash=rates)).details
+    assert details[i]["cash_score"] == pytest.approx((1 + 0.05 / 365) ** (DAYS[-50] - DAYS[-64]).days - 1)
+
+
+def test_cash_skips_the_same_latest_sessions_as_the_score() -> None:
+    i, bars = fund("A", 0.001)
+    rates = {date(2018, 1, 1): 5.0, DAYS[-10]: 0.0}  # the change falls inside the skipped 21 sessions
+    strategy = registry.build("rotation", {"windows": [63], "skip": 21})
+    details = strategy.targets(view((i, bars), *ten(*[0.0] * 7), cash=rates)).details
+    assert details[i]["cash_score"] == pytest.approx((1 + 0.05 / 365) ** (DAYS[-22] - DAYS[-85]).days - 1)
 
 
 def test_the_neighbour_with_5_slots_holds_20_percent_each() -> None:

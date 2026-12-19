@@ -20,8 +20,9 @@ Conditions: the universe was chosen in 2026 from funds still trading (survivorsh
 chosen from first dates only before any prices were examined, and are spliced under the funds'
 own histories in the export; IWDP's history starts in 2014, at its first dividends in EODHD's
 data (the owner's 2026-12-06 decision), so global property joins in 2015; both 1/N benchmarks
-pay no costs and rebalance each January; the bootstrap's horizon is the evaluation window's
-length. A bucket counts as eligible at 253 closes, the closes a 252-day return needs.
+pay no costs and rebalance each January and whenever a fund joins; the bootstrap's horizon is
+the evaluation window's length. A bucket counts as eligible at 253 closes, the closes a 252-day
+return needs (274 for the neighbour that skips the latest 21 sessions).
 """
 
 [fund_starts]   # the research history starts later than the file (owner, 2026-12-06)
@@ -68,7 +69,7 @@ name = "1/N of the eligible buckets (no costs, rebalanced each January)"
 short = "1/N-15"
 universe = "rotation-15"
 rebalance = "january"
-join_closes = 253   # a bucket joins at the January after it becomes eligible
+join_closes = 253   # a bucket joins (weights reset to equal) on the day it becomes eligible
 
 [[claim]]
 criterion = "beats_benchmark"
