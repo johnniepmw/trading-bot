@@ -25,12 +25,14 @@ close (the daily bar's) and the signal's previous close is the previous session'
 early closes are skipped (listed in research/intraday/bars.py and checked against the
 afternoon's volume); a session missing a bar the rule reads is flat; a position earns SPY's move
 on 100% of equity in pounds with no FX (a GBP-per-point bet) and pays the per-side cost on each
-side's notional; the whole equity earns the cash rate between sessions; the curve starts at the
-close of 2015-12-31, as does 1/N-7 (no costs, rebalanced each January, on London days); a short
-earns the fall and pays the same costs; the unconditional version (long only, as the spec's
-claim reads) takes every 15:30 entry (whatever the morning bars show) at the same costs and
-cash; the bootstrap's horizon is the window's length. The gate is ADR-0022's without its
-untouched-period row, which is for daily specs' pre-2014 history (profit-first-intraday).
+side's notional; the whole equity earns the cash rate between sessions; the export's daily bars
+start on 2016-01-04, so that session has no previous close and can't trade (the rule's
+missing-data case): the curve starts at its close, as does 1/N-7 (no costs, rebalanced each
+January, on London days); a short earns the fall and pays the same costs; the unconditional
+version (long only, as the spec's claim reads) takes every 15:30 entry (whatever the morning
+bars show) at the same costs and cash; the bootstrap's horizon is the window's length. The gate
+is ADR-0022's without its untouched-period row, which is for daily specs' pre-2014 history
+(profit-first-intraday).
 """
 
 [deflated_sharpe]   # every earlier experiment's logged runs; N per the spec's gate interpretation 5
@@ -82,3 +84,4 @@ block = 20
 
 [pins]   # the owner's research export (history-export-2026-12-06-6)
 manifest_sha256 = "ab5859c746e3f69d4d25935e60093f2e49c58897c2f9c7dc9594043652f119c1"
+minutes_manifest_sha256 = "3d5f85d943f78218b1d54df084b7ccbf1a5b956ea2608c8fbc760c39344dd0b5"   # the owner's SPY export (spy-export-2026-12-08-accepted)

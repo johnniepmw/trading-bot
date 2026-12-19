@@ -298,11 +298,15 @@ ceilings beyond what an accepted ADR-0023 adds; ML; running two strategies live 
   2x costs; below the static mix and the sleeve held). Results in `docs/strategies/turn-of-month.md`;
   32 rows in the trial log (100 in all). Next: Specs C and D need the intraday harness (step 6);
   Spec D waits on the EUR/USD data (Dukascopy or OANDA).
-- 2026-12-19: step 6 built for Spec C ([sub-plan](2026-12-19-spec-c.md)): `research/intraday/`
+- 2026-12-19: step 6 built for Spec C ([sub-plan](../completed/2026-12-19-spec-c.md)): `research/intraday/`
   (minute-export loader in New York time with XNYS early closes, the momentum rule, a daily
   equity curve), `engine = "intraday"` experiments under `profit-first-intraday`, and
   `experiments/spec-c1.toml` and `spec-c2.toml`. The runs wait for the owner's SPY export
   (`manifest.json` and `dev/` only). Spec D's weekday FX calendar comes with Spec D.
+- 2026-12-19: Spec C built (#120) and run once per trial set on the owner's SPY export: C1 and C2
+  **NO-GO** (Sharpe −2.26 and −2.55 at 2x costs; the morning's sign was followed by a slightly
+  opposite last half-hour). Results in `docs/strategies/spy-intraday-momentum.md`; 64 rows in the
+  trial log (164 in all). Next: Spec D waits on the EUR/USD data (Dukascopy or OANDA).
 - 2026-12-19: the old runner `research/run_backtest.py` deleted with its tests and its
   import-linter edge (owner: "delete the old backtest runner if it is redundant now"). Its trial-1
   figures on the synthetic export are kept in `tests/research/old_runner_trial_1.json`, which the
