@@ -654,7 +654,8 @@ def report(  # noqa: PLR0913 - the report's inputs
         f"Series start {o.history_start} ({series}); evaluation window {base.days[0]} to "
         f"{base.days[-1]} ({summary(base.days, base.equity)['years']:.1f} years); {primary.short} from "
         f"{primary.days[0]}.",
-        f"Runner commit {commit}; manifest SHA-256 {manifest_sha}; "
+        f"Runner commit {commit}; {'research export ' if 'data_line' in o.extra else ''}"
+        f"manifest SHA-256 {manifest_sha}; "
         f"bootstrap seed {e.seed}, {e.samples} samples,",
         f"mean block {e.block} days. Starting capital £{e.initial_cash}; {CASH_TEXT[e.cash[0]]}.",
         *([o.extra["data_line"]] if "data_line" in o.extra else []),

@@ -126,6 +126,7 @@ def test_a_run_of_spec_c1_reports_its_claim_and_logs_32_rows(
     assert "Untouched period" not in report
     assert re.search(r"Minute export manifest SHA-256 [0-9a-f]{64}; its 15:59 bar closes a median \d", report)
     assert "no problems recorded at export." in report
+    assert "; research export manifest SHA-256 " in report
     assert "| flat: early close | 2 |" in report  # 2020-11-27 and 2020-12-24
     assert len(rows) == 32
     assert all("| spec-c1 | seen |" in r for r in rows)
