@@ -284,3 +284,7 @@ ceilings beyond what an accepted ADR-0023 adds; ML; running two strategies live 
   ADR-0022's gate, cash interest and yearly 1/N in the experiment runner; the hold-out look follows.
 - 2026-12-15: the profit-first slice merged (#114). Next: Spec A's plug-in and experiment file
   (step 4), once the owner uploads the research export `history-export-2026-12-06-6`.
+- 2026-12-19: the owner uploaded the research export (`rx.verify` passed; the hold-out folder
+  left unextracted). Step 4 built ([sub-plan](2026-12-19-spec-a.md)): the `rotation` plug-in,
+  a pinned Deflated Sharpe N, `[fund_starts]` for IWDP and `experiments/spec-a.toml`. The run
+  waits for the owner's Trading 212 tradability check of the 15 buckets.
