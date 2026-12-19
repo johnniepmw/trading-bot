@@ -1,0 +1,91 @@
+# Spec A, broad ETF rotation (docs/strategies/etf-rotation.md), as an experiment file (ADR-0021)
+# under ADR-0022's profit-first gate. One run on the owner's research export; a rerun is a new trial.
+id = "spec-a"
+title = "Backtest results: development data, Spec A (broad ETF rotation)"
+spec = "docs/strategies/etf-rotation.md"
+frozen_at = "4e623da"   # the spec as the owner approved it (#96)
+log_prefix = "a-"
+strategy = "rotation"
+universe = "rotation-15"
+pools = ["untouched", "seen"]   # development: the proxy history's start to 2022-12-30
+common_start = false   # each bucket joins once it has its 253 closes
+evaluation_start = { closes = 253, min_funds = 8 }   # gate interpretation 1: 8 eligible buckets
+initial_cash = "1000"   # gate interpretation 8
+quantity_step = "0.001"
+costs = { "2x" = "0.0010", "1x" = "0.0005", "old-2x" = "0.0030", "old-1x" = "0.0015" }   # per side; 2x is the gate's
+cash = ["bankrate-0.25", "none"]   # Bank Rate minus 0.25 points in the base case; 0% reported
+gate = "profit-first"
+conditions = """
+Conditions: the universe was chosen in 2026 from funds still trading (survivorship); proxies were
+chosen from first dates only before any prices were examined, and are spliced under the funds'
+own histories in the export; IWDP's history starts in 2014, at its first dividends in EODHD's
+data (the owner's 2026-12-06 decision), so global property joins in 2015; both 1/N benchmarks
+pay no costs and rebalance each January; the bootstrap's horizon is the evaluation window's
+length. A bucket counts as eligible at 253 closes, the closes a 252-day return needs.
+"""
+
+[fund_starts]   # the research history starts later than the file (owner, 2026-12-06)
+IWDP = 2014-01-01
+
+[deflated_sharpe]   # trials 1 and 2's logged runs; N per gate interpretation 7
+prior = ["trial-1", "trial-2"]
+prior_gate_runs = 14
+prior_runs = 28
+trials = 34   # 14 earlier configurations + A 5, B 4, C1 4, C2 4, D 3, each once at 2x
+
+[params]
+label = "rot-63-126-252-top4"
+windows = [63, 126, 252]
+skip = 0
+top = 4
+weight = 0.25
+
+[neighbours.w126]
+label = "rot-126-top4"
+windows = [126]
+
+[neighbours.w252]
+label = "rot-252-top4"
+windows = [252]
+
+[neighbours.skip21]
+label = "rot-63-126-252-skip21-top4"
+skip = 21
+
+[neighbours.top5]
+label = "rot-63-126-252-top5"
+top = 5
+weight = 0.2
+
+[benchmarks.1n7]
+name = "1/N-7 (no costs, rebalanced each January)"
+short = "1/N-7"
+universe = "v1-seven"
+rebalance = "january"
+
+[benchmarks.own]
+name = "1/N of the eligible buckets (no costs, rebalanced each January)"
+short = "1/N-15"
+universe = "rotation-15"
+rebalance = "january"
+join_closes = 253   # a bucket joins at the January after it becomes eligible
+
+[[claim]]
+criterion = "beats_benchmark"
+label = "3. CAGR above its own 1/N (2x costs)"
+benchmark = "own"
+sharpe = false
+
+[[claim]]
+criterion = "max_dd_at_most"
+label = "3. Maximum drawdown no deeper than its own 1/N's (2x costs)"
+benchmark = "own"
+fraction = 1.0
+
+[bootstrap]
+seed = 20261129
+samples = 5000
+block = 20
+
+[pins]   # the owner's research export (history-export-2026-12-06-6)
+manifest_sha256 = "ab5859c746e3f69d4d25935e60093f2e49c58897c2f9c7dc9594043652f119c1"
