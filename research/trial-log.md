@@ -28,3 +28,43 @@
 | t2-vol5 | sma210-vol5-q | 1x | {'sma_days': 210, 'vol_target': 0.05} | 0.024988 | 1878 |  |
 | t2-vol15 | sma210-vol15-q | 2x | {'sma_days': 210, 'vol_target': 0.15} | 0.029042 | 1878 |  |
 | t2-vol15 | sma210-vol15-q | 1x | {'sma_days': 210, 'vol_target': 0.15} | 0.030656 | 1878 |  |
+| a-base | rot-63-126-252-top4 | 2x | {'windows': [63, 126, 252], 'skip': 0, 'top': 4, 'weight': 0.25} | 0.039480 | 4521 |  | spec-a | untouched+seen | bankrate-0.25 | 56783765638a |
+| a-base | rot-63-126-252-top4 | 1x | {'windows': [63, 126, 252], 'skip': 0, 'top': 4, 'weight': 0.25} | 0.040378 | 4521 |  | spec-a | untouched+seen | bankrate-0.25 | f1937acf0f3a |
+| a-base | rot-63-126-252-top4 | old-2x | {'windows': [63, 126, 252], 'skip': 0, 'top': 4, 'weight': 0.25} | 0.033711 | 4521 |  | spec-a | untouched+seen | bankrate-0.25 | 3befd4147d17 |
+| a-base | rot-63-126-252-top4 | old-1x | {'windows': [63, 126, 252], 'skip': 0, 'top': 4, 'weight': 0.25} | 0.037847 | 4521 |  | spec-a | untouched+seen | bankrate-0.25 | a438a0e0e84a |
+| a-base | rot-63-126-252-top4 | 2x | {'windows': [63, 126, 252], 'skip': 0, 'top': 4, 'weight': 0.25} | 0.038028 | 4521 |  | spec-a | untouched+seen | none | 08599e0de969 |
+| a-base | rot-63-126-252-top4 | 1x | {'windows': [63, 126, 252], 'skip': 0, 'top': 4, 'weight': 0.25} | 0.039525 | 4521 |  | spec-a | untouched+seen | none | 0b21ff8bf3e3 |
+| a-base | rot-63-126-252-top4 | old-2x | {'windows': [63, 126, 252], 'skip': 0, 'top': 4, 'weight': 0.25} | 0.033266 | 4521 |  | spec-a | untouched+seen | none | f22a69872ee2 |
+| a-base | rot-63-126-252-top4 | old-1x | {'windows': [63, 126, 252], 'skip': 0, 'top': 4, 'weight': 0.25} | 0.036957 | 4521 |  | spec-a | untouched+seen | none | cd92d5685b6a |
+| a-w126 | rot-126-top4 | 2x | {'windows': [126], 'skip': 0, 'top': 4, 'weight': 0.25} | 0.044594 | 4521 |  | spec-a | untouched+seen | bankrate-0.25 | 976c8f2815fa |
+| a-w126 | rot-126-top4 | 1x | {'windows': [126], 'skip': 0, 'top': 4, 'weight': 0.25} | 0.045639 | 4521 |  | spec-a | untouched+seen | bankrate-0.25 | f8ebc3b6cc85 |
+| a-w126 | rot-126-top4 | old-2x | {'windows': [126], 'skip': 0, 'top': 4, 'weight': 0.25} | 0.038481 | 4521 |  | spec-a | untouched+seen | bankrate-0.25 | fa1f5d8328fa |
+| a-w126 | rot-126-top4 | old-1x | {'windows': [126], 'skip': 0, 'top': 4, 'weight': 0.25} | 0.042758 | 4521 |  | spec-a | untouched+seen | bankrate-0.25 | acf065f6ab2a |
+| a-w126 | rot-126-top4 | 2x | {'windows': [126], 'skip': 0, 'top': 4, 'weight': 0.25} | 0.042104 | 4521 |  | spec-a | untouched+seen | none | 38de01d743e2 |
+| a-w126 | rot-126-top4 | 1x | {'windows': [126], 'skip': 0, 'top': 4, 'weight': 0.25} | 0.043751 | 4521 |  | spec-a | untouched+seen | none | b81996a2aaff |
+| a-w126 | rot-126-top4 | old-2x | {'windows': [126], 'skip': 0, 'top': 4, 'weight': 0.25} | 0.036047 | 4521 |  | spec-a | untouched+seen | none | fee2152faa3b |
+| a-w126 | rot-126-top4 | old-1x | {'windows': [126], 'skip': 0, 'top': 4, 'weight': 0.25} | 0.040743 | 4521 |  | spec-a | untouched+seen | none | 549432986e33 |
+| a-w252 | rot-252-top4 | 2x | {'windows': [252], 'skip': 0, 'top': 4, 'weight': 0.25} | 0.037301 | 4521 |  | spec-a | untouched+seen | bankrate-0.25 | 8076e2683dfc |
+| a-w252 | rot-252-top4 | 1x | {'windows': [252], 'skip': 0, 'top': 4, 'weight': 0.25} | 0.038269 | 4521 |  | spec-a | untouched+seen | bankrate-0.25 | 8bc226a8e7b3 |
+| a-w252 | rot-252-top4 | old-2x | {'windows': [252], 'skip': 0, 'top': 4, 'weight': 0.25} | 0.033467 | 4521 |  | spec-a | untouched+seen | bankrate-0.25 | 21a2de0d4fd8 |
+| a-w252 | rot-252-top4 | old-1x | {'windows': [252], 'skip': 0, 'top': 4, 'weight': 0.25} | 0.036336 | 4521 |  | spec-a | untouched+seen | bankrate-0.25 | 421738c322d5 |
+| a-w252 | rot-252-top4 | 2x | {'windows': [252], 'skip': 0, 'top': 4, 'weight': 0.25} | 0.034033 | 4521 |  | spec-a | untouched+seen | none | 0ccc124c9b40 |
+| a-w252 | rot-252-top4 | 1x | {'windows': [252], 'skip': 0, 'top': 4, 'weight': 0.25} | 0.034983 | 4521 |  | spec-a | untouched+seen | none | e452d1b2e861 |
+| a-w252 | rot-252-top4 | old-2x | {'windows': [252], 'skip': 0, 'top': 4, 'weight': 0.25} | 0.030354 | 4521 |  | spec-a | untouched+seen | none | 99db3233658f |
+| a-w252 | rot-252-top4 | old-1x | {'windows': [252], 'skip': 0, 'top': 4, 'weight': 0.25} | 0.033260 | 4521 |  | spec-a | untouched+seen | none | 09b2c77877c2 |
+| a-skip21 | rot-63-126-252-skip21-top4 | 2x | {'windows': [63, 126, 252], 'skip': 21, 'top': 4, 'weight': 0.25} | 0.034470 | 4521 |  | spec-a | untouched+seen | bankrate-0.25 | 4d5df44e1433 |
+| a-skip21 | rot-63-126-252-skip21-top4 | 1x | {'windows': [63, 126, 252], 'skip': 21, 'top': 4, 'weight': 0.25} | 0.035690 | 4521 |  | spec-a | untouched+seen | bankrate-0.25 | 2cd6d5696de6 |
+| a-skip21 | rot-63-126-252-skip21-top4 | old-2x | {'windows': [63, 126, 252], 'skip': 21, 'top': 4, 'weight': 0.25} | 0.030484 | 4521 |  | spec-a | untouched+seen | bankrate-0.25 | 4c4cf52afe9e |
+| a-skip21 | rot-63-126-252-skip21-top4 | old-1x | {'windows': [63, 126, 252], 'skip': 21, 'top': 4, 'weight': 0.25} | 0.033496 | 4521 |  | spec-a | untouched+seen | bankrate-0.25 | ac227c075af1 |
+| a-skip21 | rot-63-126-252-skip21-top4 | 2x | {'windows': [63, 126, 252], 'skip': 21, 'top': 4, 'weight': 0.25} | 0.033003 | 4521 |  | spec-a | untouched+seen | none | 7cc93ba1563c |
+| a-skip21 | rot-63-126-252-skip21-top4 | 1x | {'windows': [63, 126, 252], 'skip': 21, 'top': 4, 'weight': 0.25} | 0.033904 | 4521 |  | spec-a | untouched+seen | none | 63b6532fb618 |
+| a-skip21 | rot-63-126-252-skip21-top4 | old-2x | {'windows': [63, 126, 252], 'skip': 21, 'top': 4, 'weight': 0.25} | 0.028783 | 4521 |  | spec-a | untouched+seen | none | 6fabac1ed4bf |
+| a-skip21 | rot-63-126-252-skip21-top4 | old-1x | {'windows': [63, 126, 252], 'skip': 21, 'top': 4, 'weight': 0.25} | 0.031835 | 4521 |  | spec-a | untouched+seen | none | 0f206917490a |
+| a-top5 | rot-63-126-252-top5 | 2x | {'windows': [63, 126, 252], 'skip': 0, 'top': 5, 'weight': 0.2} | 0.044062 | 4521 |  | spec-a | untouched+seen | bankrate-0.25 | 062f27ca706d |
+| a-top5 | rot-63-126-252-top5 | 1x | {'windows': [63, 126, 252], 'skip': 0, 'top': 5, 'weight': 0.2} | 0.045021 | 4521 |  | spec-a | untouched+seen | bankrate-0.25 | cfc97dce91d4 |
+| a-top5 | rot-63-126-252-top5 | old-2x | {'windows': [63, 126, 252], 'skip': 0, 'top': 5, 'weight': 0.2} | 0.040101 | 4521 |  | spec-a | untouched+seen | bankrate-0.25 | bc5fcb111d22 |
+| a-top5 | rot-63-126-252-top5 | old-1x | {'windows': [63, 126, 252], 'skip': 0, 'top': 5, 'weight': 0.2} | 0.042892 | 4521 |  | spec-a | untouched+seen | bankrate-0.25 | 1780c0b5c105 |
+| a-top5 | rot-63-126-252-top5 | 2x | {'windows': [63, 126, 252], 'skip': 0, 'top': 5, 'weight': 0.2} | 0.042735 | 4521 |  | spec-a | untouched+seen | none | 6b5e0a01f5fb |
+| a-top5 | rot-63-126-252-top5 | 1x | {'windows': [63, 126, 252], 'skip': 0, 'top': 5, 'weight': 0.2} | 0.043714 | 4521 |  | spec-a | untouched+seen | none | 1672a56e98ef |
+| a-top5 | rot-63-126-252-top5 | old-2x | {'windows': [63, 126, 252], 'skip': 0, 'top': 5, 'weight': 0.2} | 0.039030 | 4521 |  | spec-a | untouched+seen | none | 658e82860915 |
+| a-top5 | rot-63-126-252-top5 | old-1x | {'windows': [63, 126, 252], 'skip': 0, 'top': 5, 'weight': 0.2} | 0.041695 | 4521 |  | spec-a | untouched+seen | none | 9c22171917e6 |

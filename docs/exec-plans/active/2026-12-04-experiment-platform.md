@@ -285,6 +285,9 @@ ceilings beyond what an accepted ADR-0023 adds; ML; running two strategies live 
 - 2026-12-15: the profit-first slice merged (#114). Next: Spec A's plug-in and experiment file
   (step 4), once the owner uploads the research export `history-export-2026-12-06-6`.
 - 2026-12-19: the owner uploaded the research export (`rx.verify` passed; the hold-out folder
-  left unextracted). Step 4 built ([sub-plan](2026-12-19-spec-a.md)): the `rotation` plug-in,
+  left unextracted). Step 4 built ([sub-plan](../completed/2026-12-19-spec-a.md)): the `rotation` plug-in,
   a pinned Deflated Sharpe N, `[fund_starts]` for IWDP and `experiments/spec-a.toml`. The run
   waits for the owner's Trading 212 tradability check of the 15 buckets.
+- 2026-12-19: Spec A built (#116) and run once on the research export: **NO-GO** (criterion 2:
+  95th-percentile simulated drawdown 34.2%; behind 1/N-7 on CAGR, Sharpe and drawdown). Results in
+  `docs/strategies/etf-rotation.md`; 40 rows in the trial log (68 in all). Next: Spec B (step 5).
