@@ -49,12 +49,16 @@ so this is not a new trial.
   tick count for both sides).
 - Spec D's fills row said "Dukascopy mid-price"; it now says "mid-price". The rule is the
   same: the average of bid and ask at the first minute of each boundary.
-- History depth: not confirmed before the owner's `--check`. If OANDA's minutes start after
-  2008-01-02, the export refuses (empty weekdays) and the owner decides between a later
-  development start (a spec change) and another source.
+- History depth: confirmed by the owner's `--check` (2026-12-19): minutes from 2008-01-01. Had
+  they started after 2008-01-02, the export would refuse (empty weekdays).
 - The Dukascopy script stays until the OANDA export is in the bucket, in case the owner wants
   to compare; remove it in Spec D's harness PR. Logged in tech-debt.
 
 ## Progress log
 - 2026-12-19: owner decision (Dukascopy still blocked): use OANDA. Plan written; script,
   tests, spec amendment and runbook built.
+- 2026-12-19: reviews done (reviewer: one blocking doc fix; security-reviewer: pass); fixes
+  applied. PR #123.
+- 2026-12-19: the owner's `--check` on the real API: token accepted; Thu 2020-01-02 has 1,269
+  minutes (OANDA leaves out minutes without a tick); the first minute on or after 2008-01-01 is
+  2008-01-01T09:54:00Z, so the history covers Spec D's development start (2008-01-02).

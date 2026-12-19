@@ -77,7 +77,7 @@ candles, and only from the practice (demo) host: it can't see or touch any accou
    agent or put it in the repo, a file or Secret Manager: the bot doesn't use it.
 3. `cd ~/trading-bot && git pull`, then `python3 scripts/export_oanda_minutes.py --check`
    and paste the token at the hidden prompt. It prints two lines: one Thursday's minute count
-   (expect about 1,400) and the first minute OANDA has on or after 2008-01-01. Send the agent
+   (expect 1,200 to 1,440: OANDA leaves out minutes without a tick) and the first minute OANDA has on or after 2008-01-01. Send the agent
    both lines: they are public market data. If the first minute is later than 2008-01-02,
    stop there: Spec D's development window needs a decision.
 4. `python3 scripts/export_oanda_minutes.py --out ~/eurusd-export-$(date +%F)` (in `tmux`),
