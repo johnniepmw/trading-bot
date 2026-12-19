@@ -22,6 +22,7 @@ from research.intraday.bars import Minute, Session
 from research.intraday.momentum import MomentumParams, side, view
 
 LONG, SHORT = "long", "short"
+MAX_LATE_START = 4  # calendar days: data may start after the window's start date by a weekend or holiday
 FLAT_SIGNAL, FLAT_EARLY, FLAT_MISSING = "flat: signal", "flat: early close", "flat: missing bar"
 
 
@@ -52,6 +53,8 @@ def first_index(sessions: Sequence[Session], start: date) -> int:
     k = next((k for k, s in enumerate(sessions) if s.day >= start), None)
     if k is None or (k == 0 and len(sessions) < 2):  # noqa: PLR2004 - an anchor and a session
         raise ValueError(f"the data has no session to trade from {start}")
+    if k == 0 and (sessions[0].day - start).days > MAX_LATE_START:
+        raise ValueError(f"the data starts {sessions[0].day}, after the window's start {start}")
     return max(k, 1)
 
 

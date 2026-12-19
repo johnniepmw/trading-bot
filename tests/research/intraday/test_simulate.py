@@ -87,6 +87,11 @@ def test_without_a_session_before_the_window_the_curve_starts_at_the_first_sessi
     assert sim.equity == pytest.approx([1000.0, 1000.0 * 1.01])
 
 
+def test_data_starting_well_inside_the_window_is_refused() -> None:
+    with pytest.raises(ValueError, match="starts"):
+        simulate(SESSIONS[1:3], C1, start=date(2015, 12, 1), cost=0.0, rate=NO_INTEREST, initial=1000.0)
+
+
 def test_the_curve_needs_a_session_in_the_window() -> None:
     with pytest.raises(ValueError, match="no session"):
         simulate(SESSIONS[:1], C1, start=date(2016, 1, 4), cost=0.0, rate=NO_INTEREST, initial=1000.0)
