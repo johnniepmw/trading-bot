@@ -352,7 +352,6 @@ def test_the_lookahead_check_catches_a_strategy_that_peeks_ahead(
     assert not rx.same_decisions_when_cut(*args, start)
 
 
-@pytest.mark.usefixtures("quiet")
 def test_a_failed_lookahead_check_fails_the_first_row(
     export: Path, trial_1: exp.Experiment, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -362,6 +361,7 @@ def test_a_failed_lookahead_check_fails_the_first_row(
     assert (row.figures, row.ok) == ("decisions differ", False)
 
 
+@pytest.mark.usefixtures("quiet")
 def test_trial_2_is_refused_when_trial_1s_runs_are_not_all_logged(export: Path, tmp_path: Path) -> None:
     folder = tmp_path / "experiments"
     folder.mkdir()
