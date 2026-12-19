@@ -1,0 +1,94 @@
+# Spec B, turn-of-the-month (docs/strategies/turn-of-month.md), as an experiment file (ADR-0021)
+# under ADR-0022's profit-first gate. One run on the owner's research export; a rerun is a new trial.
+id = "spec-b"
+title = "Backtest results: development data, Spec B (turn-of-the-month)"
+spec = "docs/strategies/turn-of-month.md"
+frozen_at = "4e623da"   # the spec as the owner approved it (#96)
+log_prefix = "b-"
+strategy = "turn-of-month"
+universe = "tom-four"
+calendar = ["VUKE", "VERX"]   # London days number the window: both London-listed; together they fill VUKE's two data gaps
+pools = ["untouched", "seen"]   # development: the proxy history's start to 2022-12-30
+common_start = false
+evaluation_start = { closes = 252 }   # the first month end all four sleeve funds have 252 closes (the spec's text)
+initial_cash = "1000"   # Spec A's gate interpretation 8
+quantity_step = "0.001"
+costs = { "2x" = "0.0010", "1x" = "0.0005", "old-2x" = "0.0030", "old-1x" = "0.0015" }   # per side; 2x is the gate's
+cash = ["bankrate-0.25", "none"]   # Bank Rate minus 0.25 points in the base case; 0% reported
+gate = "profit-first"
+conditions = """
+Conditions: the sleeve was chosen in 2026 from funds still trading (survivorship); proxies were
+chosen from first dates only before any prices were examined, and are spliced under the funds'
+own histories in the export (EMIM's before 2014 and VUSA's before 2002 are US-listed, so their
+opens are New York opens); the window's days are London trading days (the sessions of VUKE and
+VERX), and a fund without a session on a window day (a US proxy, or VUKE on the export's missing
+2008-02-27/28) is sized from its last close and trades at its next session; the run ends on 2022-12-30, day -1 of December, so the last entry isn't
+decided (the calendar ends there); 1/N-7 pays no costs and
+rebalances each January and whenever a fund joins; the sleeve's buy-and-hold pays no costs and
+is bought on the evaluation start; the static mix holds the base run's average invested share
+of the buy-and-hold, the rest in cash at the base cash rate, reset every session at no cost;
+the bootstrap's horizon is the evaluation window's length.
+"""
+
+[deflated_sharpe]   # trials 1 and 2's and Spec A's logged runs; N per Spec A's gate interpretation 7
+prior = ["trial-1", "trial-2", "spec-a"]
+prior_gate_runs = 19   # configurations once at 2x: trials 1 and 2's 14, Spec A's 5 (base cash)
+prior_runs = 68
+trials = 34   # 14 earlier configurations + A 5, B 4, C1 4, C2 4, D 3, each once at 2x
+
+[params]
+label = "tom-in-1-out+4"
+entry = -1
+exit = 4
+weight = 0.25
+
+[neighbours.in2]
+label = "tom-in-2-out+4"
+entry = -2
+
+[neighbours.out3]
+label = "tom-in-1-out+3"
+exit = 3
+
+[neighbours.out5]
+label = "tom-in-1-out+5"
+exit = 5
+
+[benchmarks.1n7]
+name = "1/N-7 (no costs, rebalanced each January)"
+short = "1/N-7"
+universe = "v1-seven"
+rebalance = "january"
+
+[benchmarks.hold]
+name = "The sleeve bought and held (no costs, never rebalanced)"
+short = "sleeve held"
+universe = "tom-four"
+rebalance = "never"
+
+[benchmarks.mix]
+name = "Static mix of the sleeve held and cash"
+short = "static mix"
+universe = "tom-four"
+rebalance = "static-mix"
+of = "hold"
+
+[[claim]]
+criterion = "beats_benchmark"
+label = "3. Sharpe above the sleeve's own buy-and-hold (2x costs)"
+benchmark = "hold"
+cagr = false
+
+[[claim]]
+criterion = "beats_benchmark"
+label = "3. CAGR above a static mix of the sleeve and cash at the same average exposure (2x costs)"
+benchmark = "mix"
+sharpe = false
+
+[bootstrap]
+seed = 20261129
+samples = 5000
+block = 20
+
+[pins]   # the owner's research export (history-export-2026-12-06-6)
+manifest_sha256 = "ab5859c746e3f69d4d25935e60093f2e49c58897c2f9c7dc9594043652f119c1"

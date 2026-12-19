@@ -291,3 +291,6 @@ ceilings beyond what an accepted ADR-0023 adds; ML; running two strategies live 
 - 2026-12-19: Spec A built (#116) and run once on the research export: **NO-GO** (criterion 2:
   95th-percentile simulated drawdown 34.2%; behind 1/N-7 on CAGR, Sharpe and drawdown). Results in
   `docs/strategies/etf-rotation.md`; 40 rows in the trial log (68 in all). Next: Spec B (step 5).
+- 2026-12-19: step 5 built ([sub-plan](2026-12-19-spec-b.md)): the `turn-of-month` plug-in, the
+  engine's `calendar` (what `decision_days` sees, as the contract says), a `calendar` fund for
+  London days, the `static-mix` benchmark and `experiments/spec-b.toml`.
