@@ -74,7 +74,8 @@ class Strategy(Protocol):
 - Minute bars: an owner-run, standard-library-only script exports SPY 1-minute and daily bars
   from Alpaca (key from the environment), with development and hold-out in separate files and
   a manifest of hashes, as `export_history.py` does. A second owner-run script does the same
-  for EUR/USD 1-minute bid and ask bars from Dukascopy's free historical feed. The data never
+  for EUR/USD 1-minute bid and ask bars from Dukascopy's free historical feed (OANDA from
+  2026-12-19: Dukascopy blocks the owner). The data never
   enters the repo.
 - Data pools: for daily data, `untouched` (before 2014-06-09), `seen` (2014-06-09 to
   2022-12-30) and `holdout` (2023 on); for minute data, development to 2022-12-30 (SPY from
@@ -220,6 +221,8 @@ Shadow runs of Specs A and B start when step 3 lands, whatever the backtests sho
   configurations already in the trial log, each counted once at 2x; configurations of specs
   not yet run count in N but not in the spread. A spec that adds configurations after an
   earlier spec ran changes nothing already logged; later files pin the larger N.
+- 2026-12-19, owner: Spec D's EUR/USD minutes come from OANDA (practice account), not Dukascopy,
+  which blocks the owner's address. Not a new trial: no Spec D results existed.
 - Each new strategy goes in through the plug-in contract. The `optimize` skill rules in
   AGENTS.md still apply.
 
@@ -307,6 +310,9 @@ ceilings beyond what an accepted ADR-0023 adds; ML; running two strategies live 
   **NO-GO** (Sharpe −2.26 and −2.55 at 2x costs; the morning's sign was followed by a slightly
   opposite last half-hour). Results in `docs/strategies/spy-intraday-momentum.md`; 64 rows in the
   trial log (164 in all). Next: Spec D waits on the EUR/USD data (Dukascopy or OANDA).
+- 2026-12-19: Dukascopy still refuses the owner's address; owner decision: Spec D's data comes
+  from OANDA's v20 candles API (practice account). Spec D's data section amended before any run
+  ([sub-plan](2026-12-19-oanda-eurusd-export.md)); `scripts/export_oanda_minutes.py` built.
 - 2026-12-19: the old runner `research/run_backtest.py` deleted with its tests and its
   import-linter edge (owner: "delete the old backtest runner if it is redundant now"). Its trial-1
   figures on the synthetic export are kept in `tests/research/old_runner_trial_1.json`, which the

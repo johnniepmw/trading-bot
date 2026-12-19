@@ -1,7 +1,7 @@
 # Runbook: research data exports (owner)
 
-Three owner-run scripts collect the market data the experiment platform's specs need
-([plan](../exec-plans/active/2026-12-04-experiment-platform.md), step 0). All three run in
+Owner-run scripts collect the market data the experiment platform's specs need
+([plan](../exec-plans/active/2026-12-04-experiment-platform.md), step 0). All of them run in
 Google Cloud Shell from a fresh `git pull` of `main`, write to a new folder in your home
 directory, and refuse a folder inside the repository. The data never enters the repo: upload
 each folder to your private bucket and keep it there. Each export splits development and
@@ -67,16 +67,31 @@ prompt is the safer route: `docs/security.md` keeps secrets out of environment v
 because every later command in that shell inherits them. If you set them anyway, run
 `unset APCA_API_KEY_ID APCA_API_SECRET_KEY` straight after the export.
 
-## 3. Dukascopy EUR/USD minute bars: Spec D (no account)
-1. `python3 scripts/export_eurusd_minutes.py --check` reads a Thursday and a Saturday and
-   prints how many bid minutes each has and how many carry volume. Send the agent those two
-   lines: they show how Dukascopy fills quiet minutes, which the research harness relies on.
-2. `python3 scripts/export_eurusd_minutes.py --out ~/eurusd-export-$(date +%F)`: about 14,000
-   small requests, roughly two hours. If it stops (network, closed tab), run the same command
-   again: the cache in `~/dukascopy-cache` means it resumes where it stopped.
-3. `gcloud storage cp -r ~/eurusd-export-<date> gs://<your-private-bucket>/eurusd-<date>`
-4. `rm -rf ~/dukascopy-cache`: it holds hold-out data unsplit, and the export folder has all
-   of it.
+## 3. OANDA EUR/USD minute bars: Spec D (free practice account)
+Dukascopy, the first source, refuses the owner's address (2026-12-14), so Spec D uses OANDA
+([plan](../exec-plans/active/2026-12-19-oanda-eurusd-export.md)). The script only reads price
+candles, and only from the practice (demo) host: it can't see or touch any account.
+1. Open a free **practice** (demo) account at oanda.com. It is separate from Trading 212 and IG.
+2. In the practice account, open *Manage API Access* (under your profile or *My Services*) and
+   generate a personal access token. Copy it; you can regenerate it later. Never send it to the
+   agent or put it in the repo, a file or Secret Manager: the bot doesn't use it.
+3. `cd ~/trading-bot && git pull`, then `python3 scripts/export_oanda_minutes.py --check`
+   and paste the token at the hidden prompt. It prints two lines: one Thursday's minute count
+   (expect 1,200 to 1,440: OANDA leaves out minutes without a tick) and the first minute OANDA has on or after 2008-01-01. Send the agent
+   both lines: they are public market data. If the first minute is later than 2008-01-02,
+   stop there: Spec D's development window needs a decision.
+4. `python3 scripts/export_oanda_minutes.py --out ~/eurusd-export-$(date +%F)` (in `tmux`),
+   pasting the token again: about 6,900 small requests, roughly 90 minutes. If it
+   stops (network, closed tab), run the same command again: the cache in `~/oanda-cache`
+   means it resumes where it stopped.
+5. `gcloud storage cp -r ~/eurusd-export-<date> gs://<your-private-bucket>/eurusd-<date>`
+6. `rm -rf ~/oanda-cache`: it holds hold-out data unsplit, and the export folder has all of
+   it. You can revoke the token afterwards.
+
+If it refuses with data problems, send the agent the problem lines (dates and counts, no
+account data). Don't use `--accept-problems` without agreeing it first.
+
+`scripts/export_eurusd_minutes.py` (Dukascopy) is kept until the OANDA export is uploaded.
 
 ## If something fails
 Every script exits with one `export failed:` line and writes nothing. A fetch error naming a
