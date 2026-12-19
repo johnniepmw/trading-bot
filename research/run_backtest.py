@@ -548,11 +548,13 @@ def tree_is_clean(root: Path = ROOT) -> bool:
 
 
 def logged_trials(log_text: str) -> list[tuple[str, str, float]]:
-    """(name, costs, per-day Sharpe) of every row in the trial log."""
+    """(name, costs, per-day Sharpe) of trials 1 and 2's rows in the trial log (rows a later
+    experiment logged through the experiment runner name it in their eighth cell)."""
     rows = []
     for line in log_text.splitlines()[2:]:
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if len(cells) >= 6:  # noqa: PLR2004 - name, config, costs, params, sharpe, days
+        later = len(cells) > 7 and cells[7] not in ("", "trial-1", "trial-2")  # noqa: PLR2004 - experiment cell
+        if len(cells) >= 6 and not later:  # noqa: PLR2004 - name, config, costs, params, sharpe, days
             rows.append((cells[0], cells[2], float(cells[4])))
     return rows
 
