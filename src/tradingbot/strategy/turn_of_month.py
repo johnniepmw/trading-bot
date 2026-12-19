@@ -56,10 +56,10 @@ class TurnStrategy:
         """The session before each entry open, in every month the calendar finishes, and the
         session before each exit open."""
         p, months, days = self.params, _months(sessions), set[date]()
-        for k, month in enumerate(months):
-            if k < len(months) - 1 and len(month) > -p.entry:  # the month's end is known
+        for k, month in enumerate(months):  # a partial first month can't put either on the wrong side
+            if k < len(months) - 1 and len(month) > -p.entry and month[p.entry - 1].day > MID_MONTH:
                 days.add(month[p.entry - 1])
-            if len(month) >= p.exit - 1:
+            if len(month) >= p.exit - 1 and month[p.exit - 2].day <= MID_MONTH:
                 days.add(month[p.exit - 2])
         return days
 

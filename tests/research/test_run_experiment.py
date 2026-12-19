@@ -425,11 +425,14 @@ def test_an_earlier_experiments_configurations_count_once_at_its_base_cash_setti
     assert (len(gate), len(every)) == (5, 40)
 
 
-def test_a_calendar_fund_limits_the_strategys_days_to_its_sessions(
-    export: Path, trial_1: exp.Experiment
-) -> None:
-    gap = date(2020, 3, 2)
-    root = write_export(export.parent / "calendar-export")
+GAP = date(2020, 3, 2)
+
+
+@pytest.fixture(scope="module")
+def vuke_gap_export(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The synthetic export with VUKE missing one day (as the real VUKE misses two in 2008)."""
+    gap = GAP
+    root = write_export(tmp_path_factory.mktemp("calendar-export"))
     path = root / "dev" / "VUKE.csv"
     path.write_text(
         "".join(
@@ -441,20 +444,35 @@ def test_a_calendar_fund_limits_the_strategys_days_to_its_sessions(
     manifest = json.loads((root / "manifest.json").read_text())
     manifest["funds"]["VUKE"]["dev_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
     (root / "manifest.json").write_text(json.dumps(manifest))
-    data = rx.load_data(root, replace(trial_1, calendar="VUKE", common_start=False), catalogue.load())
-    assert all(gap not in {b.day for b in bars} for bars in data.history.values())
+    return root
+
+
+def test_a_calendar_fund_limits_the_strategys_days_to_its_sessions(
+    vuke_gap_export: Path, trial_1: exp.Experiment
+) -> None:
+    cut = replace(trial_1, calendar=("VUKE",), common_start=False)
+    data = rx.load_data(vuke_gap_export, cut, catalogue.load())
+    assert all(GAP not in {b.day for b in bars} for bars in data.history.values())
+
+
+def test_several_calendar_funds_give_the_union_of_their_sessions(
+    vuke_gap_export: Path, trial_1: exp.Experiment
+) -> None:
+    cut = replace(trial_1, calendar=("VUKE", "IGLT"), common_start=False)
+    data = rx.load_data(vuke_gap_export, cut, catalogue.load())
+    assert all(GAP in {b.day for b in bars} for i, bars in data.history.items() if i.ticker != "VUKE")
 
 
 def test_a_calendar_fund_outside_the_universe_is_refused(tmp_path: Path) -> None:
     path = experiment_file(tmp_path)
-    path.write_text(re.sub(r"^strategy = ", 'calendar = "VUSA"\nstrategy = ', path.read_text(), flags=re.M))
+    path.write_text(re.sub(r"^strategy = ", 'calendar = ["VUSA"]\nstrategy = ', path.read_text(), flags=re.M))
     with pytest.raises(exp.ExperimentError, match="calendar"):
         exp.load(path)
 
 
 def test_a_calendar_changes_the_configuration_hash(trial_1: exp.Experiment) -> None:
     cat = catalogue.load()
-    cut = replace(trial_1, calendar="VUKE")
+    cut = replace(trial_1, calendar=("VUKE",))
     assert rx.config_hash(cut, cat, cut.base, "2x", "none") != rx.config_hash(
         trial_1, cat, trial_1.base, "2x", "none"
     )

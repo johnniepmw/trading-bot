@@ -86,7 +86,7 @@ class Experiment:
     pins: dict[str, Any] = field(default_factory=dict)
     trials: int | None = None  # the Deflated Sharpe's pinned N of configurations, if any
     fund_starts: dict[str, date] = field(default_factory=dict)  # research history from, per fund
-    calendar: str = ""  # a universe fund whose sessions number the strategy's days, if any
+    calendar: tuple[str, ...] = ()  # universe funds whose sessions (together) number the strategy's days
     conditions: str = ""
     reference: str = ""
 
@@ -105,6 +105,12 @@ def _run_spec(name: str, raw: dict[str, Any], base: dict[str, Any] | None = None
     if not isinstance(label, str) or not label:
         raise ExperimentError(f"{name}: a label is required")
     return RunSpec(name, label, {**(base or {}), **given})
+
+
+def _tickers(value: object) -> tuple[str, ...]:
+    if not isinstance(value, list):
+        raise TypeError(f"{value!r} is not a list of tickers")
+    return tuple(str(t) for t in value)
 
 
 def _a_date(value: object) -> date:
@@ -171,7 +177,7 @@ def load(path: Path, cat: catalogue.Catalogue | None = None) -> Experiment:  # n
             pins=dict(raw.get("pins", {})),
             trials=int(dsr["trials"]) if "trials" in dsr else None,
             fund_starts={str(k): _a_date(v) for k, v in raw.get("fund_starts", {}).items()},
-            calendar=str(raw.get("calendar", "")),
+            calendar=_tickers(raw.get("calendar", [])),
             conditions=str(raw.get("conditions", "")).strip(),
             reference=str(raw.get("reference", "")),
         )
@@ -224,14 +230,14 @@ def _check_counts_and_funds(path: Path, e: Experiment, cat: catalogue.Catalogue)
             raise ExperimentError(f"{path}: a static-mix benchmark names an earlier, held benchmark in `of`")
     loaded = {t for u in (e.universe, *(b.universe for b in e.benchmarks)) for t in cat.universe(u)}
     if set(e.fund_starts) - loaded:
-        raise ExperimentError(f"{path}: fund_starts names funds the e never loads")
-    if e.calendar and e.calendar not in cat.universe(e.universe):
-        raise ExperimentError(f"{path}: the calendar fund {e.calendar} is not in {e.universe}")
+        raise ExperimentError(f"{path}: fund_starts names funds the experiment never loads")
+    if set(e.calendar) - set(cat.universe(e.universe)):
+        raise ExperimentError(f"{path}: the calendar funds {list(e.calendar)} must be in {e.universe}")
     configurations = e.prior_gate_runs + len(e.runs)
     if e.trials is not None and e.trials < configurations:
         raise ExperimentError(
             f"{path}: deflated_sharpe.trials {e.trials} is below the {configurations} "
-            "configurations already counted (earlier es' and this one's)"
+            "configurations already counted (earlier experiments' and this one's)"
         )
 
 

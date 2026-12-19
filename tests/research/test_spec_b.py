@@ -30,12 +30,25 @@ def test_spec_b_pins_the_sleeve_the_calendar_and_its_four_configurations() -> No
     assert (e.strategy, e.universe, e.calendar, e.gate, e.trials) == (
         "turn-of-month",
         "tom-four",
-        "VUKE",
+        ("VUKE", "VERX"),
         "profit-first",
         34,
     )
     assert [r.name for r in e.runs] == ["base", "in2", "out3", "out5"]
     assert [b.rebalance for b in e.benchmarks] == ["january", "never", "static-mix"]
+    assert [r.params for r in e.runs] == [
+        {"entry": -1, "exit": 4, "weight": 0.25},
+        {"entry": -2, "exit": 4, "weight": 0.25},
+        {"entry": -1, "exit": 3, "weight": 0.25},
+        {"entry": -1, "exit": 5, "weight": 0.25},
+    ]
+    assert [str(c) for c in e.costs.values()] == ["0.0010", "0.0005", "0.0030", "0.0015"]
+    assert (e.cash, e.evaluation_closes) == (("bankrate-0.25", "none"), 252)
+    assert [(c["benchmark"], c.get("cagr", True), c.get("sharpe", True)) for c in e.claim] == [
+        ("hold", False, True),
+        ("mix", True, False),
+    ]
+    assert e.pins["manifest_sha256"].startswith("ab5859c7")
 
 
 def test_spec_b_is_tested_against_the_spec_as_frozen() -> None:

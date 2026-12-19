@@ -7,10 +7,10 @@ frozen_at = "4e623da"   # the spec as the owner approved it (#96)
 log_prefix = "b-"
 strategy = "turn-of-month"
 universe = "tom-four"
-calendar = "VUKE"   # London trading days number the window; VUKE's history is London-listed throughout
+calendar = ["VUKE", "VERX"]   # London days number the window: both London-listed; together they fill VUKE's two data gaps
 pools = ["untouched", "seen"]   # development: the proxy history's start to 2022-12-30
 common_start = false
-evaluation_start = { closes = 253 }   # the first month end all four sleeve funds have 253 closes (Spec A's reading)
+evaluation_start = { closes = 252 }   # the first month end all four sleeve funds have 252 closes (the spec's text)
 initial_cash = "1000"   # Spec A's gate interpretation 8
 quantity_step = "0.001"
 costs = { "2x" = "0.0010", "1x" = "0.0005", "old-2x" = "0.0030", "old-1x" = "0.0015" }   # per side; 2x is the gate's
@@ -20,8 +20,10 @@ conditions = """
 Conditions: the sleeve was chosen in 2026 from funds still trading (survivorship); proxies were
 chosen from first dates only before any prices were examined, and are spliced under the funds'
 own histories in the export (EMIM's before 2014 and VUSA's before 2002 are US-listed, so their
-opens are New York opens); the window's days are London trading days (VUKE's sessions), and a
-US proxy without a session on a window day trades at its next one; 1/N-7 pays no costs and
+opens are New York opens); the window's days are London trading days (the sessions of VUKE and
+VERX), and a US proxy without a session on a window day is sized from its last close and trades
+at its next session; the run ends on 2022-12-30, day -1 of December, so the last entry isn't
+decided (the calendar ends there); 1/N-7 pays no costs and
 rebalances each January and whenever a fund joins; the sleeve's buy-and-hold pays no costs and
 is bought on the evaluation start; the static mix holds the base run's average invested share
 of the buy-and-hold, the rest in cash at the base cash rate, reset every session at no cost;

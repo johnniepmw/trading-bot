@@ -51,6 +51,12 @@ def test_no_entry_is_decided_in_a_month_the_calendar_does_not_finish() -> None:
     assert max(decided) == date(2020, 4, 3)  # April's day +3 exit; no April entry
 
 
+def test_a_partial_first_month_decides_nothing_on_the_wrong_side_of_mid_month() -> None:
+    days = [d for d in DAYS if d >= date(2020, 1, 23)]  # starts Thu 23 January
+    decided = TurnStrategy().decision_days(days)
+    assert min(decided) == date(2020, 1, 30)  # January's entry; no "exit" on the 27th
+
+
 def test_an_entry_decision_holds_each_sleeve_fund_at_25_percent() -> None:
     history = sleeve("VUSA", "VERX", "VUKE", "EMIM")
     targets = TurnStrategy().targets(MarketView(history, date(2020, 1, 30)))

@@ -15,6 +15,7 @@ from tradingbot.data.prices import DataError
 from tradingbot.domain.market import Bar, Instrument, Side
 from tradingbot.domain.money import Currency
 from tradingbot.strategy.trend import TrendParams, TrendStrategy, month_end_days
+from tradingbot.strategy.turn_of_month import TurnStrategy
 
 STEPS = {i: Decimal("0.0001") for i in UNIVERSE}
 CONFIG = BacktestConfig(initial_cash=Decimal(1000), steps=STEPS)
@@ -237,3 +238,30 @@ def test_a_given_calendar_is_what_decision_days_sees(history) -> None:
     calendar = weekdays(date(2000, 1, 3), 10)
     run(history, Recording(TrendParams()), BacktestConfig(Decimal(1000), STEPS, calendar=calendar))
     assert seen == [calendar]
+
+
+def test_a_fund_without_a_session_on_the_decision_day_is_sized_from_its_last_close_when_asked() -> None:
+    eq, other = UNIVERSE[0], UNIVERSE[2]
+    days = weekdays(date(2018, 1, 1), 260)
+    up = [100 + t * 0.2 for t in range(260)]
+    signal_day = min(d for d in month_end_days(days) if d >= days[209])  # the first buy
+    history = {
+        eq: [Bar(eq, d, open=c, close=c) for d, c in zip(days, up, strict=True) if d != signal_day],
+        other: [Bar(other, d, open=50.0, close=50.0) for d in days],
+    }
+    quoting = BacktestConfig(Decimal(1000), STEPS, quote_last_close=True)
+    fills = [
+        f for f in run(history, TREND, quoting).fills if f.instrument == eq and f.signal_day == signal_day
+    ]
+    assert [f.day for f in fills] == [days[days.index(signal_day) + 1]]
+    assert not [
+        f for f in run(history, TREND, CONFIG).fills if f.instrument == eq and f.signal_day == signal_day
+    ]
+
+
+def test_the_turn_of_month_sleeve_fills_at_day_minus_1_and_sells_at_day_plus_4() -> None:
+    sleeve = UNIVERSE[:2]
+    days = weekdays(date(2020, 1, 1), 40)  # Jan 2020 ends Fri 31st; Feb's 4th session is Thu 6th
+    history = {i: [Bar(i, d, open=100.0, close=100.0) for d in days] for i in sleeve}
+    fills = run(history, TurnStrategy(), BacktestConfig(Decimal(1000), STEPS)).fills
+    assert {(f.day, f.side) for f in fills} == {(date(2020, 1, 31), Side.BUY), (date(2020, 2, 6), Side.SELL)}

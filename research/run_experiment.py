@@ -156,8 +156,8 @@ def load_data(folder: Path, e: exp.Experiment, cat: catalogue.Catalogue) -> Data
         if not loaded[instrument]:
             raise RunError(f"{ticker} has no data in the pools {list(e.pools)}")
     history = {i: bars for i, bars in loaded.items() if i.ticker in tickers}
-    if e.calendar:  # the strategy's funds trade on the calendar fund's sessions once it has them
-        sessions = {b.day for i, bars in history.items() if i.ticker == e.calendar for b in bars}
+    if e.calendar:  # the strategy's funds trade on the calendar funds' sessions once they have them
+        sessions = {b.day for i, bars in history.items() if i.ticker in e.calendar for b in bars}
         first = min(sessions)
         history = {i: [b for b in bars if b.day < first or b.day in sessions] for i, bars in history.items()}
     if e.common_start:  # every series from the first day all funds have
@@ -218,7 +218,7 @@ def config_hash(e: exp.Experiment, cat: catalogue.Catalogue, spec: exp.RunSpec, 
     if e.fund_starts:  # only when set, so earlier experiments' logged hashes stay valid
         key["fund_starts"] = {t: d.isoformat() for t, d in sorted(e.fund_starts.items())}
     if e.calendar:
-        key["calendar"] = e.calendar
+        key["calendar"] = list(e.calendar)
     return hashlib.sha256(json.dumps(key, sort_keys=True, default=str).encode()).hexdigest()[:12]
 
 
@@ -228,6 +228,9 @@ def _config(e: exp.Experiment, data: Data, costs: str, cash: str) -> BacktestCon
         steps=dict.fromkeys(data.history, e.quantity_step),
         costs=CostModel(e.costs[costs]),
         cash_rate=data.cash_percent(cash),
+        quote_last_close=bool(
+            e.calendar
+        ),  # funds off the calendar's exchange are sized from their last close
     )
 
 

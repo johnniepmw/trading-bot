@@ -70,6 +70,9 @@ class BacktestConfig:
     # The trading calendar `Strategy.decision_days` sees, future sessions included as the live
     # calendar knows them (ADR-0021); None means the history's own days.
     calendar: Sequence[date] | None = None
+    # Size a fund with no session on a decision day (a US-listed proxy on a London-only day) from
+    # its last close; it fills at its next open. Off: such a fund isn't traded that decision.
+    quote_last_close: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,6 +106,7 @@ class _Book:
     cash: Decimal
     holdings: dict[Instrument, Decimal]
     last_close: dict[Instrument, Decimal] = field(default_factory=dict)
+    last_bar: dict[Instrument, Bar] = field(default_factory=dict)  # each fund's latest bar so far
 
     def equity(self) -> Decimal:
         return self.cash + sum((q * self.last_close[i] for i, q in self.holdings.items() if q), ZERO)
@@ -154,6 +158,7 @@ def _run(history: Mapping[Instrument, Sequence[Bar]], strategy: Strategy, config
         for i, bars in by_day.items():
             if day in bars:
                 book.last_close[i] = _gbp(bars[day].close, i)
+                book.last_bar[i] = bars[day]
         equity = book.equity()
         mark = max(mark, equity)
         result.equity.append((day, equity))
@@ -192,6 +197,8 @@ def _decide(  # noqa: PLR0913 - one day's full state
     result.targets.append((day, targets))
     weights = dict.fromkeys(history, 0.0) | dict(targets.weights)
     quotes = {i: price_money(i, bars[day].close) for i, bars in by_day.items() if day in bars}
+    if config.quote_last_close:  # a fund with no session today is sized from its last close
+        quotes = {i: price_money(i, bar.close) for i, bar in book.last_bar.items()}
     gbp = Currency.GBP
     orders = orders_for(
         weights, holdings=book.holdings, prices=quotes, equity=Money(equity, gbp), steps=config.steps
