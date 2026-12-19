@@ -298,3 +298,8 @@ ceilings beyond what an accepted ADR-0023 adds; ML; running two strategies live 
   2x costs; below the static mix and the sleeve held). Results in `docs/strategies/turn-of-month.md`;
   32 rows in the trial log (100 in all). Next: Specs C and D need the intraday harness (step 6);
   Spec D waits on the EUR/USD data (Dukascopy or OANDA).
+- 2026-12-19: step 6 built for Spec C ([sub-plan](2026-12-19-spec-c.md)): `research/intraday/`
+  (minute-export loader in New York time with XNYS early closes, the momentum rule, a daily
+  equity curve), `engine = "intraday"` experiments under `profit-first-intraday`, and
+  `experiments/spec-c1.toml` and `spec-c2.toml`. The runs wait for the owner's SPY export
+  (`manifest.json` and `dev/` only). Spec D's weekday FX calendar comes with Spec D.

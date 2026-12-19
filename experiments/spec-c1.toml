@@ -1,0 +1,83 @@
+# Spec C1, SPY intraday momentum, long-only (docs/strategies/spy-intraday-momentum.md), as an
+# experiment file (ADR-0021) on the intraday harness (research/intraday/) under ADR-0022's gate.
+# One run on the owner's SPY minute export (--minutes) and research export (--data, for 1/N-7
+# and Bank Rate); a rerun is a new trial.
+id = "spec-c1"
+title = "Backtest results: development data, Spec C1 (SPY intraday momentum, long-only)"
+spec = "docs/strategies/spy-intraday-momentum.md"
+frozen_at = "4e623da"   # the spec as the owner approved it (#96)
+log_prefix = "c1-"
+engine = "intraday"
+strategy = "intraday-momentum"
+instrument = "SPY"
+pools = ["seen"]   # the research export's days for 1/N-7 and Bank Rate, up to 2022-12-30
+evaluation_start = 2016-01-04   # gate interpretation 1; the curve starts at the close before
+initial_cash = "1000"   # gate interpretation 6
+# per side; 2x is the gate's (the spec's spread-bet basis); ADR-0022's ETF costs for information
+costs = { "2x" = "0.0002", "1x" = "0.0001", "etf-2x" = "0.0010", "etf-1x" = "0.0005" }
+cash = ["bankrate-0.25", "none"]   # Bank Rate minus 0.25 points in the base case; 0% reported
+gate = "profit-first-intraday"
+conditions = """
+Conditions: SPY's prices are Alpaca's consolidated (SIP) bars, adjusted for splits and dividends
+in one export run; times are New York's; a minute bar is named by its start, so 10:00's price is
+the 09:59 bar's close and the 15:30 entry is the 15:30 bar's open; the exit is the official
+close (the daily bar's) and the signal's previous close is the previous session's; NYSE's 13:00
+early closes are skipped (listed in research/intraday/bars.py and checked against the
+afternoon's volume); a session missing a bar the rule reads is flat; a position earns SPY's move
+on 100% of equity in pounds with no FX (a GBP-per-point bet) and pays the per-side cost on each
+side's notional; the whole equity earns the cash rate between sessions; the curve starts at the
+close of 2015-12-31, as does 1/N-7 (no costs, rebalanced each January, on London days); the
+unconditional version takes every 15:30 entry (whatever the morning bars show) at the same costs
+and cash; the bootstrap's horizon is the window's length. The gate is ADR-0022's without its
+untouched-period row, which is for daily specs' pre-2014 history (profit-first-intraday).
+"""
+
+[deflated_sharpe]   # every earlier experiment's logged runs; N per the spec's gate interpretation 5
+prior = ["trial-1", "trial-2", "spec-a", "spec-b"]
+prior_gate_runs = 23   # configurations once at 2x: trials 1 and 2's 14, Spec A's 5, Spec B's 4
+prior_runs = 100
+trials = 34   # 14 earlier configurations + A 5, B 4, C1 4, C2 4, D 3, each once at 2x
+
+[params]
+label = "close-1000-in-1530-long"
+signal_from = "previous-close"
+signal_at = "10:00"
+entry = "15:30"
+short = false
+
+[neighbours.open]
+label = "open-1000-in-1530-long"
+signal_from = "open"
+
+[neighbours.at1030]
+label = "close-1030-in-1530-long"
+signal_at = "10:30"
+
+[neighbours.entry1545]
+label = "close-1000-in-1545-long"
+entry = "15:45"
+
+[benchmarks.1n7]
+name = "1/N-7 (no costs, rebalanced each January)"
+short = "1/N-7"
+universe = "v1-seven"
+rebalance = "january"
+
+[benchmarks.unconditional]
+name = "Unconditional: long over every last half-hour (2x costs)"
+short = "unconditional"
+rebalance = "unconditional"
+
+[[claim]]
+criterion = "beats_benchmark"
+label = "3. Sharpe above the unconditional version, long every last half-hour (2x costs)"
+benchmark = "unconditional"
+cagr = false
+
+[bootstrap]
+seed = 20261129
+samples = 5000
+block = 20
+
+[pins]   # the owner's research export (history-export-2026-12-06-6)
+manifest_sha256 = "ab5859c746e3f69d4d25935e60093f2e49c58897c2f9c7dc9594043652f119c1"
