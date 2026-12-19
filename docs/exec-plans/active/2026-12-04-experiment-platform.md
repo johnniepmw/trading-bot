@@ -220,6 +220,8 @@ Shadow runs of Specs A and B start when step 3 lands, whatever the backtests sho
   configurations already in the trial log, each counted once at 2x; configurations of specs
   not yet run count in N but not in the spread. A spec that adds configurations after an
   earlier spec ran changes nothing already logged; later files pin the larger N.
+- 2026-12-19, owner: Spec D's EUR/USD minutes come from OANDA (practice account), not Dukascopy,
+  which blocks the owner's address. Not a new trial: no Spec D results existed.
 - Each new strategy goes in through the plug-in contract. The `optimize` skill rules in
   AGENTS.md still apply.
 
@@ -298,3 +300,6 @@ ceilings beyond what an accepted ADR-0023 adds; ML; running two strategies live 
   2x costs; below the static mix and the sleeve held). Results in `docs/strategies/turn-of-month.md`;
   32 rows in the trial log (100 in all). Next: Specs C and D need the intraday harness (step 6);
   Spec D waits on the EUR/USD data (Dukascopy or OANDA).
+- 2026-12-19: Dukascopy still refuses the owner's address; owner decision: Spec D's data comes
+  from OANDA's v20 candles API (practice account). Spec D's data section amended before any run
+  ([sub-plan](2026-12-19-oanda-eurusd-export.md)); `scripts/export_oanda_minutes.py` built.

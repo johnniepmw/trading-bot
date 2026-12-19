@@ -32,7 +32,7 @@ worked example (2am to 8am New York time).
 | Outside the sessions | Flat from 16:00 to 02:00, and at weekends. Always flat before IG's 22:00 UK funding time |
 | Size | 100% of equity notional in research; live sizing follows [ADR-0023](../adr/0023-margin-and-short-safeguards.md) |
 | Account | GBP: a position earns EUR/USD's percentage move over its leg on its GBP notional, as a GBP-per-point spread bet does; idle capital earns Bank Rate minus 0.25 points (0% run reported) |
-| Fills | Dukascopy mid-price (the average of bid and ask) at the first minute of each boundary |
+| Fills | Mid-price (the average of bid and ask) at the first minute of each boundary |
 | Costs | 1x = IG's published average spread, 0.85 points a round trip; 2x = 1.7 points (the gate's level). Two round trips a day (open, reverse, close) cost about 1.7 points a day at 1x, roughly 3.7% a year at 1x exposure, so the effect has to be worth more than that |
 | Missing data | A session with no quote in its first minute is skipped for that leg |
 | Leverage | None: at most 1x notional |
@@ -42,8 +42,13 @@ Live trading would be an IG EUR/USD spread bet. IG's minimum on its own platform
 of ring-fenced capital (ADR-0023). Until then Spec D can be tested and paper-traded only.
 
 ## Data
-EUR/USD 1-minute bid and ask bars from Dukascopy's free historical feed, downloaded by an
-owner-run script. The data stays outside the repo.
+EUR/USD 1-minute bid and ask candles from OANDA's v20 API (a free practice account),
+downloaded by an owner-run script (`scripts/export_oanda_minutes.py`). The data stays outside
+the repo. A minute without a tick is absent from OANDA's data and counts as no quote.
+
+Amended 2026-12-19, before any run (owner): the source was Dukascopy's free historical feed,
+which has refused the owner's address since 2026-12-14. No results existed, so this is not a
+new trial. ([plan](../exec-plans/active/2026-12-19-oanda-eurusd-export.md))
 
 - **Development**: 2008-01-02 to 2022-12-30. Neither the paper nor any earlier trial used it.
 - **Hold-out**: 2023-01-02 onward, in separate files. One look, logged.

@@ -1,0 +1,58 @@
+# Spec D's EUR/USD minute bars from OANDA instead of Dukascopy
+
+- **Status**: active (built; waiting on the owner's `/approve-risk`, then the owner's export)
+- **Parent**: [experiment platform plan](2026-12-04-experiment-platform.md), Order of work step 0
+  (data) for Spec D
+- **Spec**: [docs/strategies/eurusd-time-of-day.md](../../strategies/eurusd-time-of-day.md) (data section amended)
+- **Branch / PR**: claude/blissful-einstein-qnfvsr
+- **Risk class**: high (`scripts/**`, `tests/scripts/**`)
+- **Started**: 2026-12-19
+
+## Goal
+Dukascopy still refuses the owner's address (since 2026-12-14). On 2026-12-19 the owner chose
+OANDA's v20 candles API, from a free practice account, as Spec D's data source. Give the owner
+an export script for EUR/USD 1-minute bid and ask candles in the same shape as the other
+exports, and amend Spec D's data section to name the new source. No results for Spec D exist,
+so this is not a new trial.
+
+## Acceptance criteria
+| # | Criterion (observable, pass/fail) | Evidence |
+|---|---|---|
+| O1 | The token is asked for at a hidden prompt, sent only as an `Authorization: Bearer` header to `api-fxpractice.oanda.com` over https, and never printed, written or put in a URL; an auth failure names no token | `test_the_token_travels_in_a_header_never_in_the_url`, `test_the_token_is_never_written`, `test_an_auth_failure_does_not_show_the_token`, `test_only_https_on_the_practice_host_is_fetched` |
+| O2 | One request per UTC day for `EUR_USD`, `M1`, `price=BA`, from that midnight to the next; a candle at or after the next midnight is left to the next day | `test_each_day_is_one_request_for_bid_and_ask_minutes`, `test_a_candle_at_the_next_midnight_is_left_to_the_next_day` |
+| O3 | Unusable data refuses: incomplete candles, times off the minute, before the day or out of order, prices outside 0.5..2.5, more than 5 decimals, a low above the open or close or a high below them, or an unexpected response shape | `test_unusable_responses_refuse_the_export` |
+| O4 | Rate limits, server errors and dropped connections are retried with longer waits, then given up | `test_transient_failures_are_retried_then_given_up`, `test_server_errors_and_rate_limits_are_transient` |
+| O5 | Settled days are cached (gzipped) so an interrupted run resumes; the newest two days are fetched again | `test_a_cached_day_is_not_fetched_again`, `test_a_resumed_run_fetches_only_the_unsettled_days` |
+| O6 | Minutes split by UTC year into `dev/` (before 2023) and `holdout/` (from 2023) as gzipped CSV with a manifest of hashes; written through a temporary folder; a non-empty or in-repo folder is refused | the `split`, `hashes`, `refuse`, `not empty` and `inside the repository` tests |
+| O7 | Crossed quotes over 0.1% of minutes, weekdays without minutes over 2% (which catches history starting after 2008), or no minutes at all refuse unless `--accept-problems`, which the manifest records | `test_crossed_quotes_refuse_the_export`, `test_too_many_empty_weekdays_refuse_the_export`, `test_an_override_writes_and_records_the_problems` |
+| O8 | `--check` makes two requests: a Thursday's minute count and the first minute on or after 2008-01-02, so the owner sees whether OANDA's history covers the development window | `test_check_mode_shows_a_days_minutes_and_where_history_starts` |
+| O9 | Spec D's data and fills rows name OANDA; the runbook's section 3 covers the account, token and export | docs diff |
+
+## Non-goals
+- The intraday harness (parent step 6) and reading the export.
+- Deleting the Dukascopy script: kept until the OANDA export is uploaded (see Decisions).
+- Any order placement or account endpoint: the script calls the candles endpoint only.
+
+## Decisions
+- One request per UTC day (at most 1,440 candles, under OANDA's 5,000 a request): about
+  6,900 requests, each day a cache file, so the cache and the split work as Dukascopy's did.
+- The practice host only. A live token would not be accepted there, and no live host is
+  allowed by `check_url`, so the script can never reach a live account (ADR-0009 in spirit).
+- The token is asked for at a hidden prompt only, with no environment-variable route:
+  `docs/security.md` keeps secrets out of the environment, and unlike Alpaca the owner never
+  asked for one.
+- OANDA leaves out minutes without ticks, while Dukascopy filled them with zero-volume candles.
+  Both mean "no quote in that minute"; Spec D's "a session with no quote in its first minute
+  is skipped" reads the same on either. The CSV keeps one `volume` column (OANDA gives one
+  tick count for both sides).
+- Spec D's fills row said "Dukascopy mid-price"; it now says "mid-price". The rule is the
+  same: the average of bid and ask at the first minute of each boundary.
+- History depth: not confirmed before the owner's `--check`. If OANDA's minutes start after
+  2008-01-02, the export refuses (empty weekdays) and the owner decides between a later
+  development start (a spec change) and another source.
+- The Dukascopy script stays until the OANDA export is in the bucket, in case the owner wants
+  to compare; remove it in Spec D's harness PR. Logged in tech-debt.
+
+## Progress log
+- 2026-12-19: owner decision (Dukascopy still blocked): use OANDA. Plan written; script,
+  tests, spec amendment and runbook built.
