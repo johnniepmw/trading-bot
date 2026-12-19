@@ -439,7 +439,7 @@ def main(
         headers = read_token(prompt)
         if args.check:
             day = day_candles(CHECK_DAY, opener(day_url(CHECK_DAY), headers))
-            print(f"token accepted: {CHECK_DAY:%a %Y-%m-%d}: {len(day)} minutes (expect 1,200 to 1,440: quiet minutes are left out)")
+            print(f"token accepted: {CHECK_DAY:%a %Y-%m-%d}: {len(day)} minutes (expect 1,200 to 1,440)")
             first = parse_candles(opener(first_url(FROM), headers))
             start = _stamp(first[0].t) if first else "none"
             print(f"first minute on or after {FROM}: {start} (Spec D needs 2008-01-02)")
