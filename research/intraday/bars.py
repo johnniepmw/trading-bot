@@ -19,6 +19,7 @@ import gzip
 import hashlib
 import io
 import json
+import statistics
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
@@ -84,6 +85,7 @@ class Session:
 class MinuteExport:
     manifest_sha256: str
     sessions: list[Session]  # every daily bar's session, oldest first
+    problems: tuple[str, ...] = ()  # what the export recorded and the owner accepted (--accept-problems)
 
 
 def new_york(t_utc: str) -> datetime:
@@ -98,8 +100,9 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def verify(folder: Path, hold_out_start: date) -> str:
-    """The manifest's hash, once `dev/` is exactly the files the manifest lists for it."""
+def verify(folder: Path, hold_out_start: date) -> tuple[str, tuple[str, ...]]:
+    """The manifest's hash and its accepted problems, once `dev/` is exactly the files the
+    manifest lists for it."""
     try:
         manifest: dict[str, Any] = json.loads((folder / "manifest.json").read_text())
     except (OSError, ValueError) as error:
@@ -123,7 +126,10 @@ def verify(folder: Path, hold_out_start: date) -> str:
     for name, expected in listed.items():
         if _sha256(folder / name) != expected:
             raise IntradayDataError(f"{name} does not match its manifest hash")
-    return _sha256(folder / "manifest.json")
+    problems = tuple(str(p) for p in manifest.get("problems", []))
+    if problems and manifest.get("accept_problems") is not True:
+        raise IntradayDataError("the minute export lists problems it did not accept")
+    return _sha256(folder / "manifest.json"), problems
 
 
 def _rows(path: Path) -> Iterator[dict[str, str]]:
@@ -186,10 +192,21 @@ def _check_early_closes(by_day: Mapping[date, Mapping[time, Minute]], early_clos
 
 
 def load(folder: Path, hold_out_start: date, early_closes: frozenset[date] = EARLY_CLOSES) -> MinuteExport:
-    sha = verify(folder, hold_out_start)
+    sha, problems = verify(folder, hold_out_start)
     dev = folder / "dev"
     minute_files = sorted(dev.glob("minute-*.csv.gz"))
     if not (dev / "daily.csv").is_file() or not minute_files:
         raise IntradayDataError("the minute export needs dev/daily.csv and dev/minute-*.csv.gz")
     minutes = (row for path in minute_files for row in _rows(path))
-    return MinuteExport(sha, sessions_from(_rows(dev / "daily.csv"), minutes, hold_out_start, early_closes))
+    sessions = sessions_from(_rows(dev / "daily.csv"), minutes, hold_out_start, early_closes)
+    return MinuteExport(sha, sessions, problems)
+
+
+def close_gap(sessions: Iterable[Session]) -> float:
+    """The median |15:59 bar's close / official close - 1| over full sessions with that bar: near
+    zero if the daily close is the closing price, not an after-hours trade."""
+    last = time(15, 59)
+    gaps = [
+        abs(s.minutes[last].close / s.close - 1) for s in sessions if not s.early_close and last in s.minutes
+    ]
+    return statistics.median(gaps) if gaps else float("nan")

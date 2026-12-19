@@ -115,6 +115,7 @@ def test_the_view_holds_only_bars_that_started_before_the_signal_time() -> None:
         {"signal_at": "15:31", "entry": "15:30"},
         {"signal_at": 10},
         {"stop": 0.02},
+        {"short": "false"},
     ],
 )
 def test_parameters_outside_the_rule_are_refused(raw: dict[str, object]) -> None:

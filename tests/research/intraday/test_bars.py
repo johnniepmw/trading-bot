@@ -152,3 +152,29 @@ def test_the_official_close_is_the_adjusted_daily_bars_not_the_raw_ones(tmp_path
     write_minute_export(tmp_path / "x", [full_day(date(2016, 3, 14), close=123.0)])
     (session,) = bars.load(tmp_path / "x", HOLD_OUT, frozenset()).sessions
     assert (session.close, session.minutes[time(9, 59)]) == (123.0, Minute(100.0, 100.5, 1000.0))
+
+
+def _with_manifest(export: Path, tmp_path: Path, **fields: object) -> Path:
+    copy = Path(shutil.copytree(export, tmp_path / "copy"))
+    manifest = json.loads((copy / "manifest.json").read_text())
+    (copy / "manifest.json").write_text(json.dumps({**manifest, **fields}))
+    return copy
+
+
+def test_problems_the_export_did_not_accept_are_refused(export: Path, tmp_path: Path) -> None:
+    copy = _with_manifest(export, tmp_path, problems=["2016-03-14: gap"], accept_problems=False)
+    with pytest.raises(IntradayDataError, match="did not accept"):
+        bars.verify(copy, HOLD_OUT)
+
+
+def test_accepted_problems_are_carried_for_the_report(export: Path, tmp_path: Path) -> None:
+    copy = _with_manifest(export, tmp_path, problems=["2016-03-14: gap"], accept_problems=True)
+    assert bars.load(copy, HOLD_OUT).problems == ("2016-03-14: gap",)
+
+
+def test_the_close_gap_is_the_median_over_full_sessions_with_a_1559_bar() -> None:
+    def s(day: int, last: float, *, early: bool = False) -> bars.Session:
+        return bars.Session(date(2016, 3, day), 100.0, {time(15, 59): Minute(1, last, 1)}, early)
+
+    gap = bars.close_gap([s(14, 100.1), s(15, 99.8), s(16, 100.3), s(17, 50.0, early=True)])
+    assert gap == pytest.approx(0.002)

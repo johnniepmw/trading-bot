@@ -35,6 +35,12 @@ def _a_time(value: object) -> time:
     return time.fromisoformat(value)
 
 
+def _a_bool(value: object) -> bool:
+    if not isinstance(value, bool):
+        raise TypeError(f"{value!r} is not true or false")
+    return value
+
+
 def params_from(raw: Mapping[str, Any]) -> MomentumParams:
     """The rule's parameters from an experiment file, refused outside the regular session."""
     unknown = set(raw) - {"signal_from", "signal_at", "entry", "short", "always_long"}
@@ -44,8 +50,8 @@ def params_from(raw: Mapping[str, Any]) -> MomentumParams:
         signal_from=str(raw.get("signal_from", "previous-close")),
         signal_at=_a_time(raw.get("signal_at", "10:00")),
         entry=_a_time(raw.get("entry", "15:30")),
-        short=bool(raw.get("short", False)),
-        always_long=bool(raw.get("always_long", False)),
+        short=_a_bool(raw.get("short", False)),
+        always_long=_a_bool(raw.get("always_long", False)),
     )
     if p.signal_from not in SIGNAL_FROM:
         raise ValueError(f"signal_from is one of {sorted(SIGNAL_FROM)}")

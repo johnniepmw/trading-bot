@@ -124,6 +124,8 @@ def test_a_run_of_spec_c1_reports_its_claim_and_logs_32_rows(
         "| 3. Sharpe above the unconditional version, long every last half-hour (2x costs) | Sharpe" in report
     )
     assert "Untouched period" not in report
+    assert re.search(r"Minute export manifest SHA-256 [0-9a-f]{64}; its 15:59 bar closes a median \d", report)
+    assert "no problems recorded at export." in report
     assert "| flat: early close | 2 |" in report  # 2020-11-27 and 2020-12-24
     assert len(rows) == 32
     assert all("| spec-c1 | seen |" in r for r in rows)
@@ -223,8 +225,8 @@ def test_an_intraday_file_under_the_daily_profile_is_refused(tmp_path: Path) -> 
         exp.load(path)
 
 
-def test_an_intraday_file_with_an_unknown_rule_parameter_is_refused(tmp_path: Path) -> None:
+def test_an_intraday_file_with_an_entry_after_the_session_is_refused(tmp_path: Path) -> None:
     path = tmp_path / "spec-c1.toml"
     path.write_text(SPEC_C1.read_text().replace('entry = "15:45"', 'entry = "16:15"'))
-    with pytest.raises(exp.ExperimentError):
+    with pytest.raises(exp.ExperimentError, match="16:00"):
         exp.load(path)

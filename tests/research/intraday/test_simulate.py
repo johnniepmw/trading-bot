@@ -23,9 +23,9 @@ C2 = m.params_from({"short": True})
 
 
 def day(d: date, close: float, at_959: float, entry: float = 100.0, *, early: bool = False) -> Session:
-    return Session(
-        d, close, {time(9, 59): Minute(at_959, at_959, 1), time(15, 30): Minute(entry, entry, 1)}, early
-    )
+    # the entry bar closes 7 above its open, so a fill at its close would show in every figure
+    minutes = {time(9, 59): Minute(at_959, at_959, 1), time(15, 30): Minute(entry, entry + 7, 1)}
+    return Session(d, close, minutes, early)
 
 
 # Thursday 2015-12-31 anchors; Monday 2016-01-04 up, Tuesday down, Wednesday an early close
@@ -63,6 +63,13 @@ def test_cash_earns_the_previous_sessions_rate_per_calendar_day_before_the_trade
     after_weekend = 1000.0 * (1 + 0.0001 * 4)  # Thursday to Monday
     first = after_weekend * 1.01
     assert sim.equity == pytest.approx([1000.0, first, first * 1.0001])
+
+
+def test_the_1545_neighbour_fills_at_the_1545_bars_open() -> None:
+    late = Session(date(2016, 1, 4), 101.0, {**SESSIONS[1].minutes, time(15, 45): Minute(100.5, 90.0, 1)})
+    p = m.params_from({"entry": "15:45"})
+    sim = simulate([SESSIONS[0], late], p, start=date(2016, 1, 4), cost=0.0, rate=NO_INTEREST, initial=1000.0)
+    assert sim.equity == pytest.approx([1000.0, 1000.0 * 101.0 / 100.5])
 
 
 def test_a_rate_change_applies_from_the_session_after_it() -> None:

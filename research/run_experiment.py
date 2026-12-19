@@ -620,6 +620,16 @@ def evaluate_intraday(
         "turnover": (base_sim.traded / statistics.fmean(base.equity) / years, base_sim.costs),
         "funds": 1,
         "series": e.instrument,
+        "data_line": (
+            f"Minute export manifest SHA-256 {data.minutes.manifest_sha256}; its 15:59 bar closes a median "
+            f"{minute_bars.close_gap(s for s in sessions if s.day >= start):.3%} from the official close; "
+            + (
+                f"problems accepted at export: {len(data.minutes.problems)} "
+                f"({'; '.join(data.minutes.problems)})."
+                if data.minutes.problems
+                else "no problems recorded at export."
+            )
+        ),
     }
     return Outcome(runs, ev, criteria.evaluate(ev, e.gate, e.claim), sessions[0].day, extra)
 
@@ -647,6 +657,7 @@ def report(  # noqa: PLR0913 - the report's inputs
         f"Runner commit {commit}; manifest SHA-256 {manifest_sha}; "
         f"bootstrap seed {e.seed}, {e.samples} samples,",
         f"mean block {e.block} days. Starting capital £{e.initial_cash}; {CASH_TEXT[e.cash[0]]}.",
+        *([o.extra["data_line"]] if "data_line" in o.extra else []),
         f"Deflated Sharpe counts {prior}this run's ({configurations} "
         f"at {ev.gate_costs} costs, {ev.figures.get('runs', 0):.0f} runs); "
         f"the trial log holds {logged} rows.",
