@@ -256,8 +256,24 @@ def test_a_pinned_return_day_count_that_differs_is_refused(
     assert not (tmp_path / "log.md").exists()
 
 
-def test_the_data_folder_must_be_outside_the_repo(tmp_path: Path) -> None:
-    assert run_main(TRIAL_1, rx.ROOT / "research", tmp_path) == 2
+def test_the_data_folder_must_be_outside_the_repo(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run_main(experiment_file(tmp_path), rx.ROOT / "research", tmp_path) == 2
+    assert "inside the repository" in capsys.readouterr().err
+
+
+def test_the_minute_export_must_be_outside_the_repo(
+    export: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run_main(experiment_file(tmp_path), export, tmp_path, "--minutes", str(rx.ROOT / "research")) == 2
+    assert "inside the repository" in capsys.readouterr().err
+
+
+def test_a_manifest_with_another_hold_out_start_is_refused(tmp_path: Path, trial_1: exp.Experiment) -> None:
+    root = write_export(tmp_path / "data")
+    manifest = json.loads((root / "manifest.json").read_text())
+    (root / "manifest.json").write_text(json.dumps({**manifest, "hold_out_start": "2024-01-01"}))
+    with pytest.raises(rx.RunError, match="hold_out_start"):
+        rx.load_data(root, trial_1, catalogue.load())
 
 
 def test_local_edits_are_refused(export: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
