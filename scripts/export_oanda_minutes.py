@@ -15,7 +15,8 @@ The export:
 - asks OANDA's v20 candles endpoint for EUR_USD, granularity M1, price BA (bid and ask), one
   UTC day a request, from 2008-01-01 to yesterday: about 6,900 requests. Each settled day's
   response is kept, gzipped, in a cache folder (default ~/oanda-cache) once it has parsed, so
-  an interrupted run resumes where it stopped; the newest two days are asked for again.
+  an interrupted run resumes where it stopped; a weekday without minutes and the newest two
+  days are asked for again.
   Delete the cache after the export: it holds hold-out data, unsplit;
 - retries rate limits, server errors and dropped connections, waiting longer each time;
 - refuses unusable data: a response that isn't EUR_USD M1 candles, an incomplete candle, a
@@ -56,24 +57,26 @@ import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, DecimalException
 from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 HOST = "api-fxpractice.oanda.com"  # practice (demo) only: never the live api-fxtrade host
-CANDLES = "https://api-fxpractice.oanda.com/v3/instruments/EUR_USD/candles?{query}"
+PATH = "/v3/instruments/EUR_USD/candles"  # the only endpoint: price candles, no account
+CANDLES = f"https://{HOST}{PATH}?{{query}}"
 FROM = date(2008, 1, 1)  # Spec D's development starts 2008-01-02
 HOLD_OUT_START = date(2023, 1, 1)  # Spec D: hold-out from 2023-01-02
 POINT = 100_000  # EUR/USD is quoted to 0.00001
 PRICE_RANGE = (0.5, 2.5)
+MAX_PRICE_CHARS = 12  # "1.23456" is 7: no long string reaches Decimal's rounding
 MAX_CROSSED_SHARE = 0.001
 MAX_EMPTY_WEEKDAY_SHARE = 0.02
 CLOSED_DAYS = {(12, 25), (1, 1)}  # the FX market's two closed weekdays
 SATURDAY = 5
 MAX_BODY = 4 << 20  # a whole day of M1 bid and ask candles is about 300 KB
 SETTLING_DAYS = 2  # the newest days are asked for again, never cached
-PAUSE_SECONDS = 0.1  # far under OANDA's 120 requests a second
+PAUSE_SECONDS = 0.5  # under OANDA's 2 new connections a second (each request opens one)
 RETRIES = 5
 
 Opener = Callable[[str, Mapping[str, str]], bytes]
@@ -100,7 +103,7 @@ class Candle:
 
 def check_url(url: str) -> None:
     parsed = urllib.parse.urlparse(url)
-    if parsed.scheme != "https" or parsed.hostname != HOST:
+    if parsed.scheme != "https" or parsed.netloc != HOST or parsed.path != PATH:
         raise ExportError(f"refusing to fetch {parsed.scheme}://{parsed.netloc}{parsed.path}")
 
 
@@ -138,7 +141,7 @@ def default_opener(url: str, headers: Mapping[str, str]) -> bytes:
 def read_token(prompt: Callable[[str], str] | None = None) -> dict[str, str]:
     """The practice token, asked for hidden (never echoed), as request headers."""
     token = (prompt or getpass.getpass)("OANDA practice API token (hidden): ").strip()
-    if not token or not token.isprintable() or " " in token:
+    if not token or not token.isascii() or not token.isprintable() or " " in token:
         raise ExportError("the token is missing or malformed; it isn't shown")
     return {"Authorization": f"Bearer {token}", "Accept-Datetime-Format": "RFC3339"}
 
@@ -171,8 +174,8 @@ def closed(day: date) -> bool:
 
 
 def _points(value: object) -> int:
-    if not isinstance(value, str):
-        raise TypeError("a price that isn't a string")
+    if not isinstance(value, str) or len(value) > MAX_PRICE_CHARS:
+        raise TypeError("a price that isn't a short string")
     points = Decimal(value) * POINT
     if not points.is_finite() or points != points.to_integral_value():
         raise ValueError(f"a price {value!r} not in whole 0.00001s")
@@ -186,9 +189,15 @@ def _time(value: object) -> datetime:
         raise ValueError(f"a time {text!r} not in UTC")
     whole, _, fraction = text[:-1].partition(".")
     t = datetime.fromisoformat(whole)
-    if t.tzinfo is not None or fraction.strip("0") or t.second:
+    if t.tzinfo is not None or fraction.strip("0") or t.second or t.microsecond:
         raise ValueError(f"a candle at {text}, not on a minute")
     return t.replace(tzinfo=UTC)
+
+
+def _volume(value: object) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError("a volume that isn't a whole number")
+    return value
 
 
 def _prices(raw: Mapping[str, Any]) -> Prices:
@@ -204,11 +213,11 @@ def parse_candles(body: bytes) -> list[Candle]:
         candles = []
         for raw in data["candles"]:
             t = _time(raw["time"])
-            candle = Candle(t, _prices(raw["bid"]), _prices(raw["ask"]), int(raw["volume"]))
+            candle = Candle(t, _prices(raw["bid"]), _prices(raw["ask"]), _volume(raw["volume"]))
             if raw["complete"] is not True:
                 raise ValueError(f"an incomplete candle at {_stamp(t)}")
             candles.append(candle)
-    except (ValueError, KeyError, TypeError, InvalidOperation) as error:
+    except (ValueError, KeyError, TypeError, DecimalException, OverflowError, RecursionError) as error:
         raise ExportError(f"unexpected OANDA response: {error}") from None
     low, high = (int(p * POINT) for p in PRICE_RANGE)
     for c in candles:
@@ -244,7 +253,8 @@ def fetch_day(  # noqa: PLR0913, PLR0917 - the request's inputs
     sleep: Callable[[float], None] = time.sleep,
 ) -> list[Candle]:
     """The day's candles, from the cache if an earlier run got them. Only a settled day that
-    parsed is cached; the newest two days are asked for again by a resumed run."""
+    parsed is cached, and a weekday only if it has minutes: a weekday without any and the
+    newest two days are asked for again by a resumed run."""
     path = cache / f"{day.isoformat()}.json.gz"
     if path.exists():
         return day_candles(day, gzip.decompress(path.read_bytes()))
@@ -258,7 +268,7 @@ def fetch_day(  # noqa: PLR0913, PLR0917 - the request's inputs
             sleep(10.0 * (attempt + 1))
     sleep(PAUSE_SECONDS)
     candles = day_candles(day, body)  # before caching: a bad body never reaches the cache
-    if (today - day).days > SETTLING_DAYS:
+    if (today - day).days > SETTLING_DAYS and (candles or closed(day)):
         partial = path.with_suffix(".part")
         partial.write_bytes(gzip.compress(body, mtime=0))
         partial.rename(path)  # whole files only: a killed run never leaves half a file in the cache

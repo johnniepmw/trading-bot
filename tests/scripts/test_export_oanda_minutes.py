@@ -10,6 +10,7 @@ import json
 import sys
 import urllib.error
 import urllib.parse
+import urllib.request
 from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -118,7 +119,7 @@ def test_the_token_is_asked_for_hidden_and_sent_as_a_bearer_header() -> None:
     assert asked == ["OANDA practice API token (hidden): "]
 
 
-@pytest.mark.parametrize("answer", ["", "   ", "two words", "bad\x00token"])
+@pytest.mark.parametrize("answer", ["", "   ", "two words", "bad\x00token", "\u201ctoken\u201d"])
 def test_a_missing_or_malformed_token_is_refused_without_showing_it(answer: str) -> None:
     with pytest.raises(ex.ExportError, match="missing or malformed") as raised:
         ex.read_token(lambda _label: answer)
@@ -150,6 +151,34 @@ def http_error(code: int) -> urllib.error.HTTPError:
     return urllib.error.HTTPError(ex.day_url(THURSDAY), code, "error", {}, None)  # type: ignore[arg-type]
 
 
+def test_the_request_carries_the_token_in_its_authorization_header(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[urllib.request.Request] = []
+
+    class Empty:
+        def __enter__(self) -> Empty:
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            pass
+
+        def read(self, _limit: int) -> bytes:
+            return response([])
+
+    def capture(request: urllib.request.Request, **_: object) -> Empty:
+        sent.append(request)
+        return Empty()
+
+    monkeypatch.setattr(ex._URLOPENER, "open", capture)
+    ex.default_opener(ex.day_url(THURSDAY), HEADERS)
+    (request,) = sent
+    assert request.get_header("Authorization") == f"Bearer {TOKEN}" and TOKEN not in request.full_url
+
+
+def test_the_default_prompt_is_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ex.getpass, "getpass", lambda _label: TOKEN)
+    assert ex.read_token() == HEADERS
+
+
 def test_an_auth_failure_does_not_show_the_token(monkeypatch: pytest.MonkeyPatch) -> None:
     def refuse(*_: object, **__: object) -> bytes:
         raise http_error(401)
@@ -163,7 +192,9 @@ def test_an_auth_failure_does_not_show_the_token(monkeypatch: pytest.MonkeyPatch
 @pytest.mark.parametrize(
     "url",
     [
-        "http://api-fxpractice.oanda.com/v3/x",
+        "http://api-fxpractice.oanda.com/v3/instruments/EUR_USD/candles",
+        "https://api-fxpractice.oanda.com/v3/accounts",  # account endpoints: never
+        "https://api-fxpractice.oanda.com:8443/v3/instruments/EUR_USD/candles",
         "https://api-fxtrade.oanda.com/v3/x",  # the live host: never
         "https://evil.example/x",
     ],
@@ -220,14 +251,25 @@ def bad(**changes: Any) -> bytes:
         (bad(time="2020-01-02T00:00:30.000000000Z"), "not on a minute"),
         (bad(time="2020-01-02T00:00:00.500000000Z"), "not on a minute"),
         (bad(time="2020-01-02T00:00:00+01:00"), "not in UTC"),
+        (bad(time="2020-01-02T00:00:00,5Z"), "not on a minute"),
+        (
+            bad(bid={"o": "1.1000000000000000000000000000001", "h": "1.1", "l": "1.1", "c": "1.1"}),
+            "short string",
+        ),
+        (bad(bid={"o": "1E+999999", "h": "1.1", "l": "1.1", "c": "1.1"}), "unexpected OANDA response"),
         (bad(time="2020-01-01T23:59:00.000000000Z"), "before the day"),
         (bad(bid={"o": "0.10000", "h": "0.10000", "l": "0.10000", "c": "0.10000"}), "outside"),
         (bad(bid={"o": "1.100001", "h": "1.1", "l": "1.1", "c": "1.1"}), "whole 0.00001s"),
-        (bad(bid={"o": 1.1, "h": "1.1", "l": "1.1", "c": "1.1"}), "isn't a string"),
+        (bad(bid={"o": 1.1, "h": "1.1", "l": "1.1", "c": "1.1"}), "isn't a short string"),
         (bad(bid={"o": "NaN", "h": "1.1", "l": "1.1", "c": "1.1"}), "whole 0.00001s"),
         (bad(bid={"o": "1.10010", "h": "1.10000", "l": "1.09990", "c": "1.10000"}), "low-high"),
         (bad(ask={"o": "1.10000", "h": "1.10010", "l": "1.10005", "c": "1.10010"}), "low-high"),
         (bad(volume=-1), "negative volume"),
+        (bad(volume=7.9), "whole number"),
+        (bad(volume=True), "whole number"),
+        (bad(volume="7"), "whole number"),
+        (b'{"instrument": "EUR_USD", "granularity": "M1", "candles": [{"volume": 1e999}]}', "unexpected"),
+        (b"[" * 100_000, "unexpected OANDA response"),
         (bad(bid=None), "unexpected OANDA response"),
         (response([candle(at(THURSDAY, 1)), candle(at(THURSDAY, 1))]), "out of order"),
         (response([candle(at(THURSDAY, 2)), candle(at(THURSDAY, 1))]), "out of order"),
@@ -315,6 +357,16 @@ def test_a_cached_day_is_not_fetched_again(tmp_path: Path) -> None:
     again = ex.fetch_day(THURSDAY, HEADERS, oanda, tmp_path, LATER, no_sleep)
     assert len(oanda.urls) == 1 and first == again
     assert [p.name for p in tmp_path.iterdir()] == ["2020-01-02.json.gz"]
+
+
+def test_a_weekday_without_minutes_is_asked_for_again(tmp_path: Path) -> None:
+    ex.fetch_day(THURSDAY, HEADERS, FakeOanda({THURSDAY: response([])}), tmp_path, LATER, no_sleep)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_closed_day_without_minutes_is_cached(tmp_path: Path) -> None:
+    ex.fetch_day(date(2020, 1, 4), HEADERS, FakeOanda(), tmp_path, LATER, no_sleep)
+    assert [p.name for p in tmp_path.iterdir()] == ["2020-01-04.json.gz"]
 
 
 def test_the_newest_two_days_are_never_cached(tmp_path: Path) -> None:

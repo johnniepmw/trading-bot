@@ -81,7 +81,7 @@ candles, and only from the practice (demo) host: it can't see or touch any accou
    both lines: they are public market data. If the first minute is later than 2008-01-02,
    stop there: Spec D's development window needs a decision.
 4. `python3 scripts/export_oanda_minutes.py --out ~/eurusd-export-$(date +%F)` (in `tmux`),
-   pasting the token again: about 6,900 small requests, roughly 30 to 60 minutes. If it
+   pasting the token again: about 6,900 small requests, roughly 90 minutes. If it
    stops (network, closed tab), run the same command again: the cache in `~/oanda-cache`
    means it resumes where it stopped.
 5. `gcloud storage cp -r ~/eurusd-export-<date> gs://<your-private-bucket>/eurusd-<date>`

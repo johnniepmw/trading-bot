@@ -74,7 +74,8 @@ class Strategy(Protocol):
 - Minute bars: an owner-run, standard-library-only script exports SPY 1-minute and daily bars
   from Alpaca (key from the environment), with development and hold-out in separate files and
   a manifest of hashes, as `export_history.py` does. A second owner-run script does the same
-  for EUR/USD 1-minute bid and ask bars from Dukascopy's free historical feed. The data never
+  for EUR/USD 1-minute bid and ask bars from Dukascopy's free historical feed (OANDA from
+  2026-12-19: Dukascopy blocks the owner). The data never
   enters the repo.
 - Data pools: for daily data, `untouched` (before 2014-06-09), `seen` (2014-06-09 to
   2022-12-30) and `holdout` (2023 on); for minute data, development to 2022-12-30 (SPY from
