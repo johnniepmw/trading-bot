@@ -211,7 +211,7 @@ Shadow runs of Specs A and B start when step 3 lands, whatever the backtests sho
 - 2026-12-06, owner (option A): IWDP's research history starts at its first EODHD dividend
   in 2014. EODHD lists no IWDP dividends before then, so 2007–2013 would understate property
   by about 2–3% a year, and no proxy covers those years (RWO failed in `--list`). Step 2's
-  catalogue starts IWDP there (built as Spec A's `[fund_starts]`, 2026-12-19), and the property bucket has no history before it. A data
+  catalogue starts IWDP there (built instead as Spec A's experiment-file `[fund_starts]`, 2026-12-19), and the property bucket has no history before it. A data
   choice, not a change to Spec A or ADR-0022.
 - 2026-12-15, owner (the default): the Deflated Sharpe trial count for Specs A–D. Each spec's
   experiment file pins N as trials 1 and 2's 14 configurations plus every configuration of

@@ -60,4 +60,4 @@ def test_a_run_of_spec_a_reports_its_claim_and_the_pinned_trial_count(tmp_path: 
     assert "| 3. Maximum drawdown no deeper than its own 1/N's (2x costs) |" in report
     assert "(34 configurations)" in report
     assert len(log.read_text().splitlines()[2:]) == 5 * 4 * 2  # configurations x costs x cash
-    assert "5 logged configurations, N pinned at 34 with planned ones" in report
+    assert "5 configurations logged so far, N pinned at 34 with planned ones" in report

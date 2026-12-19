@@ -402,6 +402,13 @@ def test_a_fund_start_for_a_fund_the_experiment_never_loads_is_refused(tmp_path:
         exp.load(path)
 
 
+def test_a_fund_start_given_as_a_datetime_is_refused(tmp_path: Path) -> None:
+    path = experiment_file(tmp_path)
+    path.write_text(path.read_text() + "\n[fund_starts]\nVUKE = 2020-03-02T00:00:00\n")
+    with pytest.raises(exp.ExperimentError, match="not a date"):
+        exp.load(path)
+
+
 def test_a_fund_start_changes_the_configuration_hash(trial_1: exp.Experiment) -> None:
     cat = catalogue.load()
     cut = replace(trial_1, fund_starts={"VUKE": date(2020, 3, 2)})

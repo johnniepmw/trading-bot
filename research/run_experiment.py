@@ -464,7 +464,8 @@ def report(  # noqa: PLR0913 - the report's inputs
     configurations = f"{ev.figures.get('configurations', 0):.0f} configurations"
     if e.trials is not None:  # N includes specs' configurations not yet run (gate interpretation 7)
         counted = ev.figures.get("logged", 0)
-        configurations = f"{counted:.0f} logged configurations, N pinned at {e.trials} with planned ones"
+        n = ev.figures.get("configurations", 0)
+        configurations = f"{counted:.0f} configurations logged so far, N pinned at {n:.0f} with planned ones"
     lines = [
         f"# {e.title}",
         "",
