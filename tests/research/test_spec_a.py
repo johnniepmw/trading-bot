@@ -12,8 +12,8 @@ import pytest
 from research import catalogue
 from research import experiment as exp
 from research import run_experiment as rx
+from tests.research.export import FUNDS, write_export
 from tests.research.test_profit_first import with_bank_rate
-from tests.research.test_run_backtest import FUNDS, write_export
 
 SPEC_A = rx.ROOT / "experiments" / "spec-a.toml"
 

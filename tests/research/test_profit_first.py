@@ -17,8 +17,8 @@ from research import catalogue, criteria
 from research import experiment as exp
 from research import run_experiment as rx
 from tests.bars import weekdays
+from tests.research.export import write_export
 from tests.research.test_experiment import a_run, evaluation, steady
-from tests.research.test_run_backtest import write_export
 from tradingbot.domain.market import Bar, Instrument
 from tradingbot.domain.money import Currency
 

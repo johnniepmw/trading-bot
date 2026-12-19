@@ -14,9 +14,9 @@ from research import catalogue, criteria
 from research import experiment as exp
 from research import run_experiment as rx
 from research.intraday import momentum
+from tests.research.export import write_export
 from tests.research.intraday.export import synthetic_days, write_minute_export
 from tests.research.test_profit_first import with_bank_rate
-from tests.research.test_run_backtest import write_export
 
 SPEC_C1 = rx.ROOT / "experiments" / "spec-c1.toml"
 SPEC_C2 = rx.ROOT / "experiments" / "spec-c2.toml"

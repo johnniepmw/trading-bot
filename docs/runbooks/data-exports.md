@@ -8,7 +8,7 @@ each folder to your private bucket and keep it there. Each export splits develop
 hold-out data into `dev/` and `holdout/`; only a spec's single hold-out look reads `holdout/`.
 
 Keep the 2026-11 development export in the bucket: trials 1 and 2 must replay on exactly that
-export (its manifest hash is pinned in `research/run_backtest.py`), never on a new one.
+export (its manifest hash is pinned in `experiments/trial-1.toml` and `trial-2.toml`), never on a new one.
 
 If a run is killed mid-way, a hidden `.history-export-*`, `.spy-export-*` or `.eurusd-export-*`
 folder may remain beside the output folder: delete it (`rm -rf ~/.*-export-*`); it may hold

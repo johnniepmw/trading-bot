@@ -313,4 +313,8 @@ ceilings beyond what an accepted ADR-0023 adds; ML; running two strategies live 
 - 2026-12-19: Dukascopy still refuses the owner's address; owner decision: Spec D's data comes
   from OANDA's v20 candles API (practice account). Spec D's data section amended before any run
   ([sub-plan](2026-12-19-oanda-eurusd-export.md)); `scripts/export_oanda_minutes.py` built.
-
+- 2026-12-19: the old runner `research/run_backtest.py` deleted with its tests and its
+  import-linter edge (owner: "delete the old backtest runner if it is redundant now"). Its trial-1
+  figures on the synthetic export are kept in `tests/research/old_runner_trial_1.json`, which the
+  experiment runner's equivalence tests now check. The trend specs' frozen text still names it
+  as the runner trials 1 and 2 first ran on.

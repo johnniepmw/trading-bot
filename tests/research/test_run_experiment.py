@@ -5,8 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Sequence
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -14,12 +15,19 @@ import pytest
 
 from research import catalogue, criteria
 from research import experiment as exp
-from research import run_backtest as rb
 from research import run_experiment as rx
-from tests.research.test_run_backtest import write_export
+from tests.research.export import write_export
+from tradingbot.backtest import engine
+from tradingbot.strategy import registry
 
 TRIAL_1 = rx.ROOT / "experiments" / "trial-1.toml"
 TRIAL_2 = rx.ROOT / "experiments" / "trial-2.toml"
+# the deleted research/run_backtest.py's figures on the same synthetic export, recorded before it went
+OLD = json.loads((Path(__file__).parent / "old_runner_trial_1.json").read_text())
+
+
+def digest(values: Sequence[object]) -> str:
+    return hashlib.sha256(json.dumps(list(values), default=str).encode()).hexdigest()
 
 
 def experiment_file(folder: Path, source: Path = TRIAL_1, *, samples: int = 50, seed: int = 1) -> Path:
@@ -77,40 +85,47 @@ def run_main(experiment: Path, export: Path, tmp_path: Path, *extra: str) -> int
 
 
 # --- S1: the same figures as the old runner ------------------------------------------------
-def test_trial_1_gives_the_old_runners_figures_on_the_same_export(export: Path, outcome: rx.Outcome) -> None:
-    old = rb.run_all(rb.load_trade_history(export, rb.verify(export)), samples=50, seed=1)
-    old_rows = [(c, f, ok) for c, f, ok in old["gate"].rows][1:]  # the lookahead row's wording changed
-    assert [(r.criterion, r.figures, r.ok) for r in outcome.rows][1:] == old_rows
-    assert outcome.rows[0].ok == old["gate"].rows[0][2]
-    for (name, costs), t in old["trials"].items():
+def test_trial_1_gives_the_old_runners_figures_on_the_same_export(outcome: rx.Outcome) -> None:
+    # the lookahead row's wording changed with the new runner; its result didn't
+    assert [[r.criterion, r.figures, r.ok] for r in outcome.rows][1:] == OLD["rows"]
+    assert outcome.rows[0].ok == OLD["lookahead_ok"]
+    assert criteria.go(outcome.rows) == OLD["go"]
+    for key, old in OLD["runs"].items():
+        name, costs = key.split("|")
         new = outcome.runs[(name, costs, "none")]
-        assert (new.days, new.equity) == (t.days, t.equity)
-    assert outcome.evaluation.primary.equity == old["benchmark"]
-    assert outcome.extra["streaks"] == old["streaks"]
-    assert outcome.extra["turnover"] == old["turnover"]
-    assert outcome.extra["risk"] == old["risk"]
-    assert [(w.start, w.end, w.sharpe) for w in outcome.evaluation.windows] == [
-        (w.start, w.end, w.sharpe) for w in old["windows"]
-    ]
+        assert {"days": digest(new.days), "equity": digest(new.equity), "n": len(new.equity)} == old
+    assert digest(outcome.evaluation.primary.equity) == OLD["benchmark"]
+    assert outcome.extra["streaks"] == OLD["streaks"]
+    assert list(outcome.extra["turnover"]) == OLD["turnover"]
+    assert dict(outcome.extra["risk"]) == OLD["risk"]
+    assert [[str(w.start), str(w.end), w.sharpe] for w in outcome.evaluation.windows] == OLD["windows"]
 
 
-def test_trial_2_counts_trial_1s_logged_runs_as_the_old_runner_did(export: Path, tmp_path: Path) -> None:
+def test_trial_2_counts_trial_1s_logged_runs_as_the_old_runner_did(tmp_path: Path) -> None:
     folder = tmp_path / "experiments"
     folder.mkdir()
     experiment_file(folder, TRIAL_1)
     e = exp.load(experiment_file(folder, TRIAL_2))
-    log = (rx.ROOT / "research" / "trial-log.md").read_text()
-    gate, every = rx.prior_sharpes(e, rx.read_log(log))
-    assert (gate, every) == rb.prior_sharpes(log, rb.TRIAL_2)
+    gate, every = rx.prior_sharpes(e, rx.read_log((rx.ROOT / "research" / "trial-log.md").read_text()))
+    assert {"gate": gate, "every": every} == OLD["trial_2_prior"]
+
+
+def test_trial_2_pins_trial_1s_evaluation_start() -> None:
+    assert exp.load(TRIAL_2).evaluation_start == date(2015, 7, 31)
 
 
 def test_the_trial_files_load_and_pin_the_2026_11_export() -> None:
     for path in (TRIAL_1, TRIAL_2):
         e = exp.load(path)
-        assert e.pins["manifest_sha256"] == rb.TRIAL_1.manifest_sha256
-        assert e.pins["return_days"] == rb.TRIAL_1.return_days
+        assert {"manifest_sha256": e.pins["manifest_sha256"], "return_days": e.pins["return_days"]} == OLD[
+            "trial_1_pins"
+        ]
         assert [r.params.get("sma_days") for r in e.runs] == [210, 150, 180, 240, 270, 210, 210]
-        assert set(catalogue.load().universe(e.universe)) == rb.SEVEN
+        assert (e.pins["funds"], e.pins["series_start"]) == (
+            ["VWRP", "VUKE", "EMIM", "IGLT", "VAGP", "INXG", "SGLN"],
+            date(2014, 6, 9),
+        )
+        assert sorted(catalogue.load().universe(e.universe)) == OLD["seven"]
 
 
 # --- S2 and S6: refusals and the trial log -------------------------------------------------
@@ -124,6 +139,45 @@ def test_a_run_logs_every_run_once_with_its_experiment_pool_cash_and_hash(
     assert len(cells) == 14
     assert {(c[7], c[8], c[9]) for c in cells} == {("trial-1", "seen", "none")}
     assert len({c[10] for c in cells}) == 14
+    report = (tmp_path / "report.md").read_text()
+    assert "; the trial log holds 14 rows." in report
+    assert re.search(
+        r"Runner commit \S+; manifest SHA-256 [0-9a-f]{64}; bootstrap seed 1, 50 samples,", report
+    )
+
+
+@pytest.mark.usefixtures("quiet")
+def test_a_replay_of_trial_2_counts_the_rows_logged_when_it_ran(export: Path, tmp_path: Path) -> None:
+    one, two = experiment_file(tmp_path, TRIAL_1), experiment_file(tmp_path, TRIAL_2)
+    assert run_main(one, export, tmp_path) == 0
+    assert run_main(two, export, tmp_path) == 0
+    first = (tmp_path / "report.md").read_text()
+    assert run_main(two, export, tmp_path, "--replay") == 0
+    replayed = (tmp_path / "report.md").read_text()
+    assert "; the trial log holds 28 rows." in first
+    assert replayed.replace(f"\n{rx.REPLAY_NOTE}\n", "", 1).replace("\n\n\n", "\n\n", 1) == first
+
+
+@pytest.mark.usefixtures("quiet")
+def test_a_rerun_reason_is_the_note_on_every_new_row(export: Path, tmp_path: Path) -> None:
+    path = experiment_file(tmp_path)
+    assert run_main(path, export, tmp_path) == 0
+    assert run_main(path, export, tmp_path, "--rerun-reason", "fixed X") == 0
+    notes = [line.split("|")[7].strip() for line in (tmp_path / "log.md").read_text().splitlines()[2:]]
+    assert notes == [""] * 14 + ["fixed X"] * 14
+
+
+@pytest.mark.usefixtures("quiet")
+def test_a_report_that_cant_be_written_logs_nothing(export: Path, tmp_path: Path) -> None:
+    code = rx.main([str(experiment_file(tmp_path)), "--data", str(export), "--report",
+                    str(tmp_path / "missing" / "r.md"), "--trial-log", str(tmp_path / "log.md")])  # fmt: skip
+    assert code == 2
+    assert not (tmp_path / "log.md").exists()
+
+
+def test_a_replay_cant_also_be_a_rerun(export: Path, tmp_path: Path) -> None:
+    with pytest.raises(SystemExit):
+        run_main(experiment_file(tmp_path), export, tmp_path, "--replay", "--rerun-reason", "x")
 
 
 @pytest.mark.usefixtures("quiet")
@@ -251,13 +305,60 @@ def test_a_pinned_return_day_count_that_differs_is_refused(
     assert not (tmp_path / "log.md").exists()
 
 
-def test_the_data_folder_must_be_outside_the_repo(tmp_path: Path) -> None:
-    assert run_main(TRIAL_1, rx.ROOT / "research", tmp_path) == 2
+def test_the_data_folder_must_be_outside_the_repo(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert run_main(experiment_file(tmp_path), rx.ROOT / "research", tmp_path) == 2
+    assert "inside the repository" in capsys.readouterr().err
+
+
+def test_the_minute_export_must_be_outside_the_repo(
+    export: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run_main(experiment_file(tmp_path), export, tmp_path, "--minutes", str(rx.ROOT / "research")) == 2
+    assert "inside the repository" in capsys.readouterr().err
+
+
+def test_a_manifest_with_another_hold_out_start_is_refused(tmp_path: Path, trial_1: exp.Experiment) -> None:
+    root = write_export(tmp_path / "data")
+    manifest = json.loads((root / "manifest.json").read_text())
+    (root / "manifest.json").write_text(json.dumps({**manifest, "hold_out_start": "2024-01-01"}))
+    with pytest.raises(rx.RunError, match="hold_out_start"):
+        rx.load_data(root, trial_1, catalogue.load())
 
 
 def test_local_edits_are_refused(export: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(rx, "tree_is_clean", lambda: False)
     assert run_main(experiment_file(tmp_path), export, tmp_path) == 2
+    assert not (tmp_path / "log.md").exists()
+
+
+def test_the_lookahead_check_catches_a_strategy_that_peeks_ahead(
+    export: Path, trial_1: exp.Experiment, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    honest = engine.MarketView
+
+    def peeking(history, as_of, cash_rate=None):  # type: ignore[no-untyped-def]
+        return honest(history, as_of + timedelta(days=5), cash_rate)
+
+    cat = catalogue.load()
+    data = rx.load_data(export, trial_1, cat)
+    args = (
+        data.history,
+        registry.build(trial_1.strategy, trial_1.base.params),
+        rx._config(trial_1, data, "2x", "none"),
+    )
+    start = rx.evaluation_start(trial_1, data.history)
+    assert rx.same_decisions_when_cut(*args, start)
+    monkeypatch.setattr(engine, "MarketView", peeking)
+    assert not rx.same_decisions_when_cut(*args, start)
+
+
+def test_a_failed_lookahead_check_fails_the_first_row(
+    export: Path, trial_1: exp.Experiment, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rx, "same_decisions_when_cut", lambda *_: False)
+    cat = catalogue.load()
+    row = rx.evaluate(trial_1, rx.load_data(export, trial_1, cat), cat).rows[0]
+    assert (row.figures, row.ok) == ("decisions differ", False)
 
 
 @pytest.mark.usefixtures("quiet")
@@ -295,13 +396,12 @@ def test_a_hash_changes_with_any_input_that_decides_the_figures() -> None:
 def test_the_evaluation_start_is_the_first_month_end_with_enough_closes(
     export: Path, trial_1: exp.Experiment, outcome: rx.Outcome
 ) -> None:
-    history = rx.load_data(export, trial_1, catalogue.load()).history
-    assert outcome.evaluation.base.days[0] == rb.evaluation_start(history)
+    assert str(outcome.evaluation.base.days[0]) == OLD["evaluation_start"]
 
 
 def test_benchmarks_use_the_old_1n(outcome: rx.Outcome) -> None:
     assert outcome.evaluation.primary.short == "1/N"
-    assert criteria.go(outcome.rows) == rb.Gate([(r.criterion, r.figures, r.ok) for r in outcome.rows]).go
+    assert criteria.go(outcome.rows) == OLD["go"]
 
 
 # --- review fixes: refusals ----------------------------------------------------------------

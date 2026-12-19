@@ -708,10 +708,10 @@ def test_research_funds_never_join_the_traded_seven() -> None:
     }
 
 
-def test_the_old_runner_still_sees_exactly_the_seven_traded_funds() -> None:
-    from research.run_backtest import read_universe  # noqa: PLC0415 - the trial 1 and 2 runner
+def test_the_catalogue_still_has_exactly_the_seven_traded_funds() -> None:
+    from research import catalogue  # noqa: PLC0415 - the research catalogue, beside the export script
 
-    _, roles = read_universe()
+    roles = catalogue.load().roles
     assert sorted(t for t, r in roles.items() if r == "trade") == [
         "EMIM",
         "IGLT",

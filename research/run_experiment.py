@@ -11,8 +11,9 @@ second run of a logged experiment without a reason (a rerun is a new trial). `--
 a logged experiment to check the code reproduces it, and logs nothing. Only summary statistics
 leave this script. An `engine = "intraday"` experiment also reads a minute export (`--minutes`,
 the same rules) and runs on `research/intraday/`; the research export still serves 1/N-7 and
-Bank Rate. This is the only research module that drives the backtest engine besides the
-old `run_backtest.py` (contract 7's exemptions).
+Bank Rate. This is the only research module that drives the backtest engine (contract 7's exemption); the
+old `run_backtest.py` did too until it was deleted (its trial-1 figures on a synthetic export are
+in tests/research/old_runner_trial_1.json).
 """
 
 from __future__ import annotations
