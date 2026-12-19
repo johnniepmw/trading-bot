@@ -289,10 +289,12 @@ def benchmarks(
     funds = {**data.history, **data.others}
     for b in e.benchmarks:
         if b.rebalance == "static-mix":
-            held = out[b.of]
-            mixed = criteria.static_mix(held.days, held.equity, exposure, data.cash_rate(e.cash[0]))
-            name = f"{b.name}: {exposure:.0%} in {held.short}, the rest in cash"
-            out[b.key] = BenchmarkSeries(name, b.short, held.days, mixed)
+            base_series = out[b.of]
+            mixed = criteria.static_mix(
+                base_series.days, base_series.equity, exposure, data.cash_rate(e.cash[0])
+            )
+            name = f"{b.name}: {exposure:.0%} in {base_series.short}, the rest in cash"
+            out[b.key] = BenchmarkSeries(name, b.short, base_series.days, mixed)
             continue
         tickers = set(cat.universe(b.universe))
         chosen = {i: bars for i, bars in funds.items() if i.ticker in tickers}
