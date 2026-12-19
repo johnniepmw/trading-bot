@@ -303,3 +303,8 @@ ceilings beyond what an accepted ADR-0023 adds; ML; running two strategies live 
   equity curve), `engine = "intraday"` experiments under `profit-first-intraday`, and
   `experiments/spec-c1.toml` and `spec-c2.toml`. The runs wait for the owner's SPY export
   (`manifest.json` and `dev/` only). Spec D's weekday FX calendar comes with Spec D.
+- 2026-12-19: the old runner `research/run_backtest.py` deleted with its tests and its
+  import-linter edge (owner: "delete the old backtest runner if it is redundant now"). Its trial-1
+  figures on the synthetic export are kept in `tests/research/old_runner_trial_1.json`, which the
+  experiment runner's equivalence tests now check. The trend specs' frozen text still names it
+  as the runner trials 1 and 2 first ran on.

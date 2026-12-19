@@ -13,7 +13,7 @@
 
 # Since the experiment platform's step 0 it is also a catalogue: `research` funds are Spec A and
 # B buckets (docs/strategies/etf-rotation.md, turn-of-month.md), exported but never traded by
-# v1 and ignored by research/run_backtest.py. `candidates` are symbols `--list` shows so the
+# v1 and outside trials 1 and 2's universe (`v1-seven`). `candidates` are symbols `--list` shows so the
 # owner can choose proxies (and the commodity bucket's GBP line) from first dates only; the
 # export never fetches them. A chosen candidate moves to `proxies` in a reviewed PR. US symbols
 # are bare on Yahoo and ".US" on EODHD; a USD proxy is converted to pounds at GBP/USD.

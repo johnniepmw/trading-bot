@@ -154,14 +154,12 @@ forbidden_modules =
     tradingbot.brokers
     tradingbot.app
     tradingbot.domain.approval
-# Owner decision, 2026-11-29: the 8b runner drives the backtest engine, which reaches
-# ApprovedOrder only through risk.review inside its own simulator. This one edge is exempt;
-# every other research module still can't reach the order path.
-# Owner decision, 2026-12-14 (PR #111): its successor, the experiment runner, drives the
-# same engine; both edges go when run_backtest is deleted and the engine stops reaching
-# ApprovedOrder (docs/exec-plans/tech-debt.md).
+# Owner decision, 2026-12-14 (PR #111): the experiment runner drives the backtest engine, which
+# reaches ApprovedOrder only through risk.review inside its own simulator. This one edge is
+# exempt; every other research module still can't reach the order path. (The 8b runner's
+# edge, owner 2026-11-29, went with research/run_backtest.py.) It goes when the engine stops
+# reaching ApprovedOrder (docs/exec-plans/tech-debt.md).
 ignore_imports =
-    research.run_backtest -> tradingbot.backtest.engine
     research.run_experiment -> tradingbot.backtest.engine
 
 [importlinter:contract:report-pure]

@@ -12,7 +12,8 @@ a logged experiment to check the code reproduces it, and logs nothing. Only summ
 leave this script. An `engine = "intraday"` experiment also reads a minute export (`--minutes`,
 the same rules) and runs on `research/intraday/`; the research export still serves 1/N-7 and
 Bank Rate. This is the only research module that drives the backtest engine besides the
-old `run_backtest.py` (contract 7's exemptions).
+old `run_backtest.py` did (contract 7's exemption; that runner is deleted, its figures kept in
+tests/research/old_runner_trial_1.json).
 """
 
 from __future__ import annotations

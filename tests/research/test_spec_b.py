@@ -14,8 +14,8 @@ from research import catalogue
 from research import experiment as exp
 from research import run_experiment as rx
 from tests.bars import weekdays
+from tests.research.export import FUNDS, write_export
 from tests.research.test_profit_first import with_bank_rate
-from tests.research.test_run_backtest import FUNDS, write_export
 from tradingbot.backtest.engine import BacktestConfig
 from tradingbot.domain.market import Bar, Instrument
 from tradingbot.domain.money import Currency

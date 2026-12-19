@@ -1,0 +1,161 @@
+{
+ "about": "research/run_backtest.py's trial-1 figures on tests/research/export.py's synthetic export (samples 50, seed 1), recorded before it was deleted; series as SHA-256 of their JSON",
+ "lookahead_ok": true,
+ "rows": [
+  [
+   "Stability: every neighbour at least 75% of the base Sharpe (2x costs)",
+   "sma150 0%, sma180 0%, sma240 0%, sma270 0%, vol5 0%, vol15 0%",
+   false
+  ],
+  [
+   "1. Net Sharpe above 0.5 and Deflated Sharpe above 0.90 (2x costs)",
+   "Sharpe -0.89; DSR 0.226 (7 configurations), 0.213 (14 runs)",
+   false
+  ],
+  [
+   "2. 95th-percentile simulated maximum drawdown at most 20%",
+   "5.8% over 0.5 years",
+   true
+  ],
+  [
+   "3. Maximum drawdown at most two-thirds of 1/N's",
+   "2.9% against 1/N 3.4% (limit 2.3%)",
+   false
+  ],
+  [
+   "4. Hold-out no worse than the worst development 5-year window",
+   "needs the hold-out",
+   null
+  ]
+ ],
+ "go": false,
+ "runs": {
+  "base|2x": {
+   "days": "d0c157f489a599798be24f34a38077db466337f21356b87d4497eeb4f76e27a5",
+   "equity": "9939c9472208fe9021a5aed4d118f2e411a711d0547bc3ef80516235cc2bc0c7",
+   "n": 118
+  },
+  "base|1x": {
+   "days": "d0c157f489a599798be24f34a38077db466337f21356b87d4497eeb4f76e27a5",
+   "equity": "5f5cb60d8e2c864a64c249c999f462a7048bf7b71f4932c8145ecb4b8400d6d6",
+   "n": 118
+  },
+  "sma150|2x": {
+   "days": "d0c157f489a599798be24f34a38077db466337f21356b87d4497eeb4f76e27a5",
+   "equity": "ab2576a8699f5b5d660a5caeb33db6d0e47bb1a377e7949ed3ef9d82c907e9c4",
+   "n": 118
+  },
+  "sma150|1x": {
+   "days": "d0c157f489a599798be24f34a38077db466337f21356b87d4497eeb4f76e27a5",
+   "equity": "24fe7aca9e287bd82296cfaa0b7a71dbf6094cd7d979f2928106a1ee6e3bab4d",
+   "n": 118
+  },
+  "sma180|2x": {
+   "days": "d0c157f489a599798be24f34a38077db466337f21356b87d4497eeb4f76e27a5",
+   "equity": "877f5bdca3ca6825f2799749ac76eab7d43c4c3a52dcf313980533f4cad5fdd7",
+   "n": 118
+  },
+  "sma180|1x": {
+   "days": "d0c157f489a599798be24f34a38077db466337f21356b87d4497eeb4f76e27a5",
+   "equity": "6bbef07978a4c4e5c086260277102c921188257228d2f7f0e63ca48db72c4182",
+   "n": 118
+  },
+  "sma240|2x": {
+   "days": "d0c157f489a599798be24f34a38077db466337f21356b87d4497eeb4f76e27a5",
+   "equity": "40a1f6754598f251202a62cb44a4105f968b67e2ac64d91c98daeade79a63ea5",
+   "n": 118
+  },
+  "sma240|1x": {
+   "days": "d0c157f489a599798be24f34a38077db466337f21356b87d4497eeb4f76e27a5",
+   "equity": "0c0b0676b72085519566c5c290b4f90f621d895fe4cc50af4aa9d33e540a46ba",
+   "n": 118
+  },
+  "sma270|2x": {
+   "days": "d0c157f489a599798be24f34a38077db466337f21356b87d4497eeb4f76e27a5",
+   "equity": "ae46258544a9cabf558788547450cbdd9b9eed815f65640c25899e29bcd289f6",
+   "n": 118
+  },
+  "sma270|1x": {
+   "days": "d0c157f489a599798be24f34a38077db466337f21356b87d4497eeb4f76e27a5",
+   "equity": "6f30a858048c8450b0d2caf53a88d2e5d0f7cea2b7c4b44dd36fd5654b1e5c43",
+   "n": 118
+  },
+  "vol5|2x": {
+   "days": "d0c157f489a599798be24f34a38077db466337f21356b87d4497eeb4f76e27a5",
+   "equity": "9939c9472208fe9021a5aed4d118f2e411a711d0547bc3ef80516235cc2bc0c7",
+   "n": 118
+  },
+  "vol5|1x": {
+   "days": "d0c157f489a599798be24f34a38077db466337f21356b87d4497eeb4f76e27a5",
+   "equity": "5f5cb60d8e2c864a64c249c999f462a7048bf7b71f4932c8145ecb4b8400d6d6",
+   "n": 118
+  },
+  "vol15|2x": {
+   "days": "d0c157f489a599798be24f34a38077db466337f21356b87d4497eeb4f76e27a5",
+   "equity": "9939c9472208fe9021a5aed4d118f2e411a711d0547bc3ef80516235cc2bc0c7",
+   "n": 118
+  },
+  "vol15|1x": {
+   "days": "d0c157f489a599798be24f34a38077db466337f21356b87d4497eeb4f76e27a5",
+   "equity": "5f5cb60d8e2c864a64c249c999f462a7048bf7b71f4932c8145ecb4b8400d6d6",
+   "n": 118
+  }
+ },
+ "benchmark": "3d1c0d53d193e577368db2532d0485aed1f18be92332d49b96d0655c7b04fd59",
+ "streaks": {
+  "losing_months_median": 2,
+  "losing_months_p95": 4,
+  "under_water_median": 92,
+  "under_water_p95": 116
+ },
+ "turnover": [
+  3.4459688330300806,
+  4.795683527694
+ ],
+ "risk": {
+  "passed": 11,
+  "shrunk: to available cash": 1
+ },
+ "windows": [],
+ "evaluation_start": "2021-02-26",
+ "trial_2_prior": {
+  "gate": [
+   0.030778,
+   0.037336,
+   0.033154,
+   0.034032,
+   0.03016,
+   0.021987,
+   0.029888
+  ],
+  "every": [
+   0.030778,
+   0.034317,
+   0.037336,
+   0.041344,
+   0.033154,
+   0.037066,
+   0.034032,
+   0.037527,
+   0.03016,
+   0.034008,
+   0.021987,
+   0.026675,
+   0.029888,
+   0.033779
+  ]
+ },
+ "trial_1_pins": {
+  "manifest_sha256": "0ccb09ff4b59279a0e52d4886007cdc4076ce5cadb4ed6e5b47dda7a4b0e6e2f",
+  "return_days": 1878
+ },
+ "seven": [
+  "EMIM",
+  "IGLT",
+  "INXG",
+  "SGLN",
+  "VAGP",
+  "VUKE",
+  "VWRP"
+ ]
+}

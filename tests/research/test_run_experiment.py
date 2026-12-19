@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
@@ -14,12 +15,17 @@ import pytest
 
 from research import catalogue, criteria
 from research import experiment as exp
-from research import run_backtest as rb
 from research import run_experiment as rx
-from tests.research.test_run_backtest import write_export
+from tests.research.export import write_export
 
 TRIAL_1 = rx.ROOT / "experiments" / "trial-1.toml"
 TRIAL_2 = rx.ROOT / "experiments" / "trial-2.toml"
+# the deleted research/run_backtest.py's figures on the same synthetic export, recorded before it went
+OLD = json.loads((Path(__file__).parent / "old_runner_trial_1.json").read_text())
+
+
+def digest(values: Sequence[object]) -> str:
+    return hashlib.sha256(json.dumps(list(values), default=str).encode()).hexdigest()
 
 
 def experiment_file(folder: Path, source: Path = TRIAL_1, *, samples: int = 50, seed: int = 1) -> Path:
@@ -77,40 +83,39 @@ def run_main(experiment: Path, export: Path, tmp_path: Path, *extra: str) -> int
 
 
 # --- S1: the same figures as the old runner ------------------------------------------------
-def test_trial_1_gives_the_old_runners_figures_on_the_same_export(export: Path, outcome: rx.Outcome) -> None:
-    old = rb.run_all(rb.load_trade_history(export, rb.verify(export)), samples=50, seed=1)
-    old_rows = [(c, f, ok) for c, f, ok in old["gate"].rows][1:]  # the lookahead row's wording changed
-    assert [(r.criterion, r.figures, r.ok) for r in outcome.rows][1:] == old_rows
-    assert outcome.rows[0].ok == old["gate"].rows[0][2]
-    for (name, costs), t in old["trials"].items():
+def test_trial_1_gives_the_old_runners_figures_on_the_same_export(outcome: rx.Outcome) -> None:
+    # the lookahead row's wording changed with the new runner; its result didn't
+    assert [[r.criterion, r.figures, r.ok] for r in outcome.rows][1:] == OLD["rows"]
+    assert outcome.rows[0].ok == OLD["lookahead_ok"]
+    assert criteria.go(outcome.rows) == OLD["go"]
+    for key, old in OLD["runs"].items():
+        name, costs = key.split("|")
         new = outcome.runs[(name, costs, "none")]
-        assert (new.days, new.equity) == (t.days, t.equity)
-    assert outcome.evaluation.primary.equity == old["benchmark"]
-    assert outcome.extra["streaks"] == old["streaks"]
-    assert outcome.extra["turnover"] == old["turnover"]
-    assert outcome.extra["risk"] == old["risk"]
-    assert [(w.start, w.end, w.sharpe) for w in outcome.evaluation.windows] == [
-        (w.start, w.end, w.sharpe) for w in old["windows"]
-    ]
+        assert {"days": digest(new.days), "equity": digest(new.equity), "n": len(new.equity)} == old
+    assert digest(outcome.evaluation.primary.equity) == OLD["benchmark"]
+    assert outcome.extra["streaks"] == OLD["streaks"]
+    assert list(outcome.extra["turnover"]) == OLD["turnover"]
+    assert dict(outcome.extra["risk"]) == OLD["risk"]
+    assert [[str(w.start), str(w.end), w.sharpe] for w in outcome.evaluation.windows] == OLD["windows"]
 
 
-def test_trial_2_counts_trial_1s_logged_runs_as_the_old_runner_did(export: Path, tmp_path: Path) -> None:
+def test_trial_2_counts_trial_1s_logged_runs_as_the_old_runner_did(tmp_path: Path) -> None:
     folder = tmp_path / "experiments"
     folder.mkdir()
     experiment_file(folder, TRIAL_1)
     e = exp.load(experiment_file(folder, TRIAL_2))
-    log = (rx.ROOT / "research" / "trial-log.md").read_text()
-    gate, every = rx.prior_sharpes(e, rx.read_log(log))
-    assert (gate, every) == rb.prior_sharpes(log, rb.TRIAL_2)
+    gate, every = rx.prior_sharpes(e, rx.read_log((rx.ROOT / "research" / "trial-log.md").read_text()))
+    assert {"gate": gate, "every": every} == OLD["trial_2_prior"]
 
 
 def test_the_trial_files_load_and_pin_the_2026_11_export() -> None:
     for path in (TRIAL_1, TRIAL_2):
         e = exp.load(path)
-        assert e.pins["manifest_sha256"] == rb.TRIAL_1.manifest_sha256
-        assert e.pins["return_days"] == rb.TRIAL_1.return_days
+        assert {"manifest_sha256": e.pins["manifest_sha256"], "return_days": e.pins["return_days"]} == OLD[
+            "trial_1_pins"
+        ]
         assert [r.params.get("sma_days") for r in e.runs] == [210, 150, 180, 240, 270, 210, 210]
-        assert set(catalogue.load().universe(e.universe)) == rb.SEVEN
+        assert sorted(catalogue.load().universe(e.universe)) == OLD["seven"]
 
 
 # --- S2 and S6: refusals and the trial log -------------------------------------------------
@@ -295,13 +300,12 @@ def test_a_hash_changes_with_any_input_that_decides_the_figures() -> None:
 def test_the_evaluation_start_is_the_first_month_end_with_enough_closes(
     export: Path, trial_1: exp.Experiment, outcome: rx.Outcome
 ) -> None:
-    history = rx.load_data(export, trial_1, catalogue.load()).history
-    assert outcome.evaluation.base.days[0] == rb.evaluation_start(history)
+    assert str(outcome.evaluation.base.days[0]) == OLD["evaluation_start"]
 
 
 def test_benchmarks_use_the_old_1n(outcome: rx.Outcome) -> None:
     assert outcome.evaluation.primary.short == "1/N"
-    assert criteria.go(outcome.rows) == rb.Gate([(r.criterion, r.figures, r.ok) for r in outcome.rows]).go
+    assert criteria.go(outcome.rows) == OLD["go"]
 
 
 # --- review fixes: refusals ----------------------------------------------------------------
