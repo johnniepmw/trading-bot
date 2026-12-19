@@ -150,7 +150,8 @@ def load_data(folder: Path, e: exp.Experiment, cat: catalogue.Catalogue) -> Data
     for ticker in dict.fromkeys([*tickers, *extra]):
         instrument = Instrument(ticker, Currency(manifest["funds"][ticker]["currency"]))
         bars = load_bars_csv(folder / "dev" / f"{ticker}.csv", instrument)
-        loaded[instrument] = [b for b in bars if any(p.holds(b.day) for p in pools)]
+        start = e.fund_starts.get(ticker, date.min)
+        loaded[instrument] = [b for b in bars if b.day >= start and any(p.holds(b.day) for p in pools)]
         if not loaded[instrument]:
             raise RunError(f"{ticker} has no data in the pools {list(e.pools)}")
     history = {i: bars for i, bars in loaded.items() if i.ticker in tickers}
@@ -209,6 +210,8 @@ def config_hash(e: exp.Experiment, cat: catalogue.Catalogue, spec: exp.RunSpec, 
         "initial_cash": str(e.initial_cash),
         "step": str(e.quantity_step),
     }
+    if e.fund_starts:  # only when set, so earlier experiments' logged hashes stay valid
+        key["fund_starts"] = {t: d.isoformat() for t, d in sorted(e.fund_starts.items())}
     return hashlib.sha256(json.dumps(key, sort_keys=True, default=str).encode()).hexdigest()[:12]
 
 
@@ -436,6 +439,7 @@ def evaluate(
         windows=windows,
         prior_gate=prior_gate,
         prior_all=prior_all,
+        trials=e.trials,
         rate=base.rate,
         pools={p: (cat.pool(p).start, cat.pool(p).end) for p in e.pools},
     )
@@ -457,6 +461,11 @@ def report(  # noqa: PLR0913 - the report's inputs
     ev, base = o.evaluation, o.evaluation.base
     primary = ev.primary
     prior = f"{' and '.join(e.prior)}'s logged runs and " if e.prior else ""
+    configurations = f"{ev.figures.get('configurations', 0):.0f} configurations"
+    if e.trials is not None:  # N includes specs' configurations not yet run (gate interpretation 7)
+        counted = ev.figures.get("logged", 0)
+        n = ev.figures.get("configurations", 0)
+        configurations = f"{counted:.0f} configurations logged so far, N pinned at {n:.0f} with planned ones"
     lines = [
         f"# {e.title}",
         "",
@@ -468,7 +477,7 @@ def report(  # noqa: PLR0913 - the report's inputs
         f"Runner commit {commit}; manifest SHA-256 {manifest_sha}; "
         f"bootstrap seed {e.seed}, {e.samples} samples,",
         f"mean block {e.block} days. Starting capital £{e.initial_cash}; {CASH_TEXT[e.cash[0]]}.",
-        f"Deflated Sharpe counts {prior}this run's ({ev.figures.get('configurations', 0):.0f} configurations "
+        f"Deflated Sharpe counts {prior}this run's ({configurations} "
         f"at {ev.gate_costs} costs, {ev.figures.get('runs', 0):.0f} runs); "
         f"the trial log holds {logged} rows.",
         "",

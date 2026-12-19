@@ -63,12 +63,18 @@ def probabilistic_sharpe(sharpe: float, benchmark: float, *, n: int, skew: float
     return _NORMAL.cdf((sharpe - benchmark) * math.sqrt(n - 1) / spread)
 
 
-def deflated_sharpe(returns: Sequence[float], trial_sharpes: Sequence[float]) -> float:
+def deflated_sharpe(
+    returns: Sequence[float], trial_sharpes: Sequence[float], trials: int | None = None
+) -> float:
     """Deflated Sharpe Ratio: the probabilistic Sharpe against the best Sharpe expected from
-    len(trial_sharpes) unskilled trials. `trial_sharpes` are every logged trial's per-period
-    Sharpe, this one included."""
+    `trials` unskilled trials (by default len(trial_sharpes)). `trial_sharpes` are every logged
+    trial's per-period Sharpe, this one included; they give the spread. A pinned `trials`
+    counts trials planned but not yet run, so it is never below the logged count."""
     sharpe, skew, kurt = _moments(returns)
-    trials = len(trial_sharpes)
+    if trials is None:
+        trials = len(trial_sharpes)
+    elif trials < len(trial_sharpes):
+        raise ValueError(f"trials pinned at {trials}, below the {len(trial_sharpes)} logged Sharpes")
     if trials < 2:  # noqa: PLR2004 - one trial: nothing to deflate against
         expected_max = 0.0
     else:

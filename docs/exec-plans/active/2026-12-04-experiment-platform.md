@@ -211,7 +211,7 @@ Shadow runs of Specs A and B start when step 3 lands, whatever the backtests sho
 - 2026-12-06, owner (option A): IWDP's research history starts at its first EODHD dividend
   in 2014. EODHD lists no IWDP dividends before then, so 2007–2013 would understate property
   by about 2–3% a year, and no proxy covers those years (RWO failed in `--list`). Step 2's
-  catalogue starts IWDP there, and the property bucket has no history before it. A data
+  catalogue starts IWDP there (built instead as Spec A's experiment-file `[fund_starts]`, 2026-12-19), and the property bucket has no history before it. A data
   choice, not a change to Spec A or ADR-0022.
 - 2026-12-15, owner (the default): the Deflated Sharpe trial count for Specs A–D. Each spec's
   experiment file pins N as trials 1 and 2's 14 configurations plus every configuration of
@@ -284,3 +284,7 @@ ceilings beyond what an accepted ADR-0023 adds; ML; running two strategies live 
   ADR-0022's gate, cash interest and yearly 1/N in the experiment runner; the hold-out look follows.
 - 2026-12-15: the profit-first slice merged (#114). Next: Spec A's plug-in and experiment file
   (step 4), once the owner uploads the research export `history-export-2026-12-06-6`.
+- 2026-12-19: the owner uploaded the research export (`rx.verify` passed; the hold-out folder
+  left unextracted). Step 4 built ([sub-plan](2026-12-19-spec-a.md)): the `rotation` plug-in,
+  a pinned Deflated Sharpe N, `[fund_starts]` for IWDP and `experiments/spec-a.toml`. The run
+  waits for the owner's Trading 212 tradability check of the 15 buckets.

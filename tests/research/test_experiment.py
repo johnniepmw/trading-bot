@@ -17,6 +17,7 @@ from tradingbot.domain.money import Currency
 
 ROOT = exp.ROOT
 TRIAL_1 = ROOT / "experiments" / "trial-1.toml"
+TRIAL_2 = ROOT / "experiments" / "trial-2.toml"
 UNIVERSE = ROOT / "research" / "universe.toml"
 
 
@@ -158,6 +159,18 @@ def test_an_unreadable_frozen_commit_is_refused(tmp_path: Path) -> None:
         exp.spec_unchanged(e)
 
 
+def test_a_pinned_trial_count_is_read_from_the_file(tmp_path: Path) -> None:
+    path = edited(tmp_path, r"^prior_runs = 14$", "prior_runs = 14\ntrials = 34", TRIAL_2)
+    assert exp.load(path).trials == 34
+    assert exp.load(TRIAL_2).trials is None
+
+
+def test_a_pinned_trial_count_below_the_logged_and_own_configurations_is_refused(tmp_path: Path) -> None:
+    path = edited(tmp_path, r"^prior_runs = 14$", "prior_runs = 14\ntrials = 13", TRIAL_2)
+    with pytest.raises(exp.ExperimentError, match="trials"):
+        exp.load(path)
+
+
 # --- S4: the criteria library ---------------------------------------------------------------
 def a_run(equity: list[float], name: str = "base") -> criteria.Run:
     days = weekdays(date(2020, 1, 1), len(equity))
@@ -225,6 +238,16 @@ def test_criterion_1_fails_when_only_one_deflated_sharpe_clears_the_bar() -> Non
     between = (configs + runs) / 2
     assert not criteria.sharpe_and_deflated_sharpe_above(ev, label="1", sharpe=0.0, dsr=between).ok
     assert criteria.sharpe_and_deflated_sharpe_above(ev, label="1", sharpe=0.0, dsr=runs - 1e-9).ok
+
+
+def test_criterion_1_counts_a_pinned_number_of_configurations() -> None:
+    free = evaluation(steady(0.001), [steady(0.0009)], prior_gate=[0.02, 0.05])
+    pinned = evaluation(steady(0.001), [steady(0.0009)], prior_gate=[0.02, 0.05], trials=34)
+    criteria.sharpe_and_deflated_sharpe_above(free, label="1", sharpe=0.0, dsr=0.0)
+    row = criteria.sharpe_and_deflated_sharpe_above(pinned, label="1", sharpe=0.0, dsr=0.0)
+    assert pinned.figures["configurations"] == 34 and "(34 configurations)" in row.figures
+    assert pinned.figures["dsr_configs"] < free.figures["dsr_configs"]
+    assert pinned.figures["dsr_runs"] == free.figures["dsr_runs"]
 
 
 def test_the_drawdown_fraction_boundary_passes() -> None:

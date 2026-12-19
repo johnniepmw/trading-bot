@@ -3,12 +3,17 @@ from __future__ import annotations
 import pytest
 
 from tradingbot.strategy.registry import REGISTRY, build
+from tradingbot.strategy.rotation import RotationParams, RotationStrategy
 from tradingbot.strategy.trend import TrendParams, TrendStrategy
 
 
 def test_trend_is_registered_with_the_specs_defaults() -> None:
     assert build("trend") == TrendStrategy(TrendParams())
-    assert set(REGISTRY) == {"trend"}
+    assert set(REGISTRY) == {"trend", "rotation"}
+
+
+def test_rotation_is_registered_with_the_specs_defaults() -> None:
+    assert build("rotation") == RotationStrategy(RotationParams())
 
 
 def test_experiment_params_override_the_defaults() -> None:
