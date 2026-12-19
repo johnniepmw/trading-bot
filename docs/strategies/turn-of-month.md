@@ -1,6 +1,6 @@
 # Strategy: turn-of-the-month (Spec B, ADR-0022)
 
-Status: **approved by the owner 2026-12-04; not run.** Runs after the experiment platform
+Status: **approved by the owner 2026-12-04; run on the development data 2026-12-19: NO-GO** (see Results). Runs after the experiment platform
 ([plan](../exec-plans/active/2026-12-04-experiment-platform.md)). Changing anything here after
 results exist is a new trial and goes in `research/trial-log.md`.
 
@@ -50,3 +50,33 @@ unchanged; criterion 3 is the claim above; criterion 5 (CAGR and Sharpe above 1/
 ## Gate interpretations (fixed before any results exist)
 As Spec A's, except the evaluation window starts at the first month end on which all four
 sleeve funds (or their proxies) have 252 closes.
+
+## Results: development data, 2026-12-19 — NO-GO
+Full report: [results/2026-12-19-spec-b.md](results/2026-12-19-spec-b.md) (summary statistics
+only; runner commit 6e9ada7, research export manifest `ab5859c7…19c1`, seed 20261129, 5,000
+bootstrap samples). Window 2007-06-29 to 2022-12-30 (15.5 years), 2x costs, cash at Bank Rate
+minus 0.25 points; days numbered on London sessions (VUKE and VERX).
+
+| Step | Result |
+|---|---|
+| Lookahead check on the data | pass |
+| Stability (every neighbour at least 75% of the base Sharpe) | **fail**: the base Sharpe is below zero, so no neighbour can reach it |
+| 1. Sharpe above 0.5 and Deflated Sharpe above 0.90 | **fail**: Sharpe −0.04; DSR 0.018 (N = 34), 0.000 (100 runs) |
+| 2. 95th-percentile simulated maximum drawdown at most 20% | **fail**: 39.7% |
+| 3. The claim: Sharpe above the sleeve held; CAGR above the static mix | **fail**: Sharpe −0.04 against 0.42; CAGR 0.3% against 1.9% (15% exposure) |
+| 3. Maximum drawdown no deeper than 1/N-7's | pass: 17.8% against 18.3% |
+| 5. CAGR and Sharpe above 1/N-7's | **fail**: CAGR 0.3% against 6.6%; Sharpe −0.04 against 0.68 |
+| Untouched period (before 2014-06-09) on its own: Sharpe above 0.5 | **fail**: −0.12 |
+| 4. Hold-out | not run: a failed step stops the pipeline (gate interpretation 4) |
+
+What it says: the turn-of-the-month window didn't pay for its trading on these funds. Holding
+the sleeve about 15% of the time earned less than a static 15% in the sleeve with no timing
+(0.3% a year against 1.9%), and well under its own buy-and-hold's Sharpe. The rule trades the
+whole sleeve twice a month: turnover was about 19 times equity a year and costs £786 on £1,000.
+At 1x costs the Sharpe is still only 0.08, so the shortfall isn't the cost level alone, which
+fits the later studies the hypothesis cites. The risk layer's halved position cap (after a 10%
+drawdown) shrank 324 orders, so part of the run held less than 25% a fund. The 20% buy block
+never bound (the deepest drawdown was 17.8%). By the rules fixed beforehand it does not go to
+paper trading; the hold-out stays closed. Any change to the rule is a new trial
+(`research/trial-log.md` holds these 32).
+
