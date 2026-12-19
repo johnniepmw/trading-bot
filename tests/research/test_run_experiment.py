@@ -7,7 +7,7 @@ import json
 import re
 from collections.abc import Sequence
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -17,6 +17,8 @@ from research import catalogue, criteria
 from research import experiment as exp
 from research import run_experiment as rx
 from tests.research.export import write_export
+from tradingbot.backtest import engine
+from tradingbot.strategy import registry
 
 TRIAL_1 = rx.ROOT / "experiments" / "trial-1.toml"
 TRIAL_2 = rx.ROOT / "experiments" / "trial-2.toml"
@@ -108,6 +110,10 @@ def test_trial_2_counts_trial_1s_logged_runs_as_the_old_runner_did(tmp_path: Pat
     assert {"gate": gate, "every": every} == OLD["trial_2_prior"]
 
 
+def test_trial_2_pins_trial_1s_evaluation_start() -> None:
+    assert exp.load(TRIAL_2).evaluation_start == date(2015, 7, 31)
+
+
 def test_the_trial_files_load_and_pin_the_2026_11_export() -> None:
     for path in (TRIAL_1, TRIAL_2):
         e = exp.load(path)
@@ -115,6 +121,10 @@ def test_the_trial_files_load_and_pin_the_2026_11_export() -> None:
             "trial_1_pins"
         ]
         assert [r.params.get("sma_days") for r in e.runs] == [210, 150, 180, 240, 270, 210, 210]
+        assert (e.pins["funds"], e.pins["series_start"]) == (
+            ["VWRP", "VUKE", "EMIM", "IGLT", "VAGP", "INXG", "SGLN"],
+            date(2014, 6, 9),
+        )
         assert sorted(catalogue.load().universe(e.universe)) == OLD["seven"]
 
 
@@ -129,6 +139,45 @@ def test_a_run_logs_every_run_once_with_its_experiment_pool_cash_and_hash(
     assert len(cells) == 14
     assert {(c[7], c[8], c[9]) for c in cells} == {("trial-1", "seen", "none")}
     assert len({c[10] for c in cells}) == 14
+    report = (tmp_path / "report.md").read_text()
+    assert "; the trial log holds 14 rows." in report
+    assert re.search(
+        r"Runner commit \S+; manifest SHA-256 [0-9a-f]{64}; bootstrap seed 1, 50 samples,", report
+    )
+
+
+@pytest.mark.usefixtures("quiet")
+def test_a_replay_of_trial_2_counts_the_rows_logged_when_it_ran(export: Path, tmp_path: Path) -> None:
+    one, two = experiment_file(tmp_path, TRIAL_1), experiment_file(tmp_path, TRIAL_2)
+    assert run_main(one, export, tmp_path) == 0
+    assert run_main(two, export, tmp_path) == 0
+    first = (tmp_path / "report.md").read_text()
+    assert run_main(two, export, tmp_path, "--replay") == 0
+    replayed = (tmp_path / "report.md").read_text()
+    assert "; the trial log holds 28 rows." in first
+    assert replayed.replace(f"\n{rx.REPLAY_NOTE}\n", "", 1).replace("\n\n\n", "\n\n", 1) == first
+
+
+@pytest.mark.usefixtures("quiet")
+def test_a_rerun_reason_is_the_note_on_every_new_row(export: Path, tmp_path: Path) -> None:
+    path = experiment_file(tmp_path)
+    assert run_main(path, export, tmp_path) == 0
+    assert run_main(path, export, tmp_path, "--rerun-reason", "fixed X") == 0
+    notes = [line.split("|")[7].strip() for line in (tmp_path / "log.md").read_text().splitlines()[2:]]
+    assert notes == [""] * 14 + ["fixed X"] * 14
+
+
+@pytest.mark.usefixtures("quiet")
+def test_a_report_that_cant_be_written_logs_nothing(export: Path, tmp_path: Path) -> None:
+    code = rx.main([str(experiment_file(tmp_path)), "--data", str(export), "--report",
+                    str(tmp_path / "missing" / "r.md"), "--trial-log", str(tmp_path / "log.md")])  # fmt: skip
+    assert code == 2
+    assert not (tmp_path / "log.md").exists()
+
+
+def test_a_replay_cant_also_be_a_rerun(export: Path, tmp_path: Path) -> None:
+    with pytest.raises(SystemExit):
+        run_main(experiment_file(tmp_path), export, tmp_path, "--replay", "--rerun-reason", "x")
 
 
 @pytest.mark.usefixtures("quiet")
@@ -279,6 +328,28 @@ def test_a_manifest_with_another_hold_out_start_is_refused(tmp_path: Path, trial
 def test_local_edits_are_refused(export: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(rx, "tree_is_clean", lambda: False)
     assert run_main(experiment_file(tmp_path), export, tmp_path) == 2
+    assert not (tmp_path / "log.md").exists()
+
+
+def test_the_lookahead_check_catches_a_strategy_that_peeks_ahead(
+    export: Path, trial_1: exp.Experiment, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    honest = engine.MarketView
+
+    def peeking(history, as_of, cash_rate=None):  # type: ignore[no-untyped-def]
+        return honest(history, as_of + timedelta(days=5), cash_rate)
+
+    cat = catalogue.load()
+    data = rx.load_data(export, trial_1, cat)
+    args = (
+        data.history,
+        registry.build(trial_1.strategy, trial_1.base.params),
+        rx._config(trial_1, data, "2x", "none"),
+    )
+    start = rx.evaluation_start(trial_1, data.history)
+    assert rx.same_decisions_when_cut(*args, start)
+    monkeypatch.setattr(engine, "MarketView", peeking)
+    assert not rx.same_decisions_when_cut(*args, start)
 
 
 @pytest.mark.usefixtures("quiet")
