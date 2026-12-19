@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 EXPERIMENTS = ROOT / "experiments"
 # "none": cash earns nothing; "bankrate-0.25": Bank Rate minus 0.25 points, floored at 0 (ADR-0022)
 CASH_SETTINGS = frozenset({"none", "bankrate-0.25"})
-REBALANCES = frozenset({"never", "january"})
+REBALANCES = frozenset({"never", "january", "static-mix"})
 RESULTS_HEADING = "## Results"
 
 
@@ -50,6 +50,7 @@ class Benchmark:
     universe: str
     rebalance: str  # "never": bought at the first common close; "january": yearly, funds join
     join_closes: int = 0  # "january": a fund joins once it has this many closes
+    of: str = ""  # "static-mix": the earlier benchmark mixed with cash at the base run's exposure
 
 
 @dataclass(frozen=True)
@@ -85,6 +86,7 @@ class Experiment:
     pins: dict[str, Any] = field(default_factory=dict)
     trials: int | None = None  # the Deflated Sharpe's pinned N of configurations, if any
     fund_starts: dict[str, date] = field(default_factory=dict)  # research history from, per fund
+    calendar: str = ""  # a universe fund whose sessions number the strategy's days, if any
     conditions: str = ""
     reference: str = ""
 
@@ -154,6 +156,7 @@ def load(path: Path, cat: catalogue.Catalogue | None = None) -> Experiment:  # n
                     str(b["universe"]),
                     str(b["rebalance"]),
                     int(b.get("join_closes", 0)),
+                    str(b.get("of", "")),
                 )
                 for k, b in raw["benchmarks"].items()
             ),
@@ -168,6 +171,7 @@ def load(path: Path, cat: catalogue.Catalogue | None = None) -> Experiment:  # n
             pins=dict(raw.get("pins", {})),
             trials=int(dsr["trials"]) if "trials" in dsr else None,
             fund_starts={str(k): _a_date(v) for k, v in raw.get("fund_starts", {}).items()},
+            calendar=str(raw.get("calendar", "")),
             conditions=str(raw.get("conditions", "")).strip(),
             reference=str(raw.get("reference", "")),
         )
@@ -206,21 +210,29 @@ def load(path: Path, cat: catalogue.Catalogue | None = None) -> Experiment:  # n
         raise ExperimentError(f"{path}: the id must be the file's name ({path.stem})")
     if not re.fullmatch(r"[0-9a-f]{7,40}", experiment.frozen_at):
         raise ExperimentError(f"{path}: frozen_at is a commit hash")
-    loaded = {
-        t
-        for u in (experiment.universe, *(b.universe for b in experiment.benchmarks))
-        for t in cat.universe(u)
-    }
-    if set(experiment.fund_starts) - loaded:
-        raise ExperimentError(f"{path}: fund_starts names funds the experiment never loads")
-    configurations = experiment.prior_gate_runs + len(experiment.runs)
-    if experiment.trials is not None and experiment.trials < configurations:
-        raise ExperimentError(
-            f"{path}: deflated_sharpe.trials {experiment.trials} is below the {configurations} "
-            "configurations already counted (earlier experiments' and this one's)"
-        )
+    _check_counts_and_funds(path, experiment, cat)
     _check_gate(path, experiment)
     return experiment
+
+
+def _check_counts_and_funds(path: Path, e: Experiment, cat: catalogue.Catalogue) -> None:
+    """The pinned trial count, `[fund_starts]`, the calendar fund and static mixes against the
+    rest of the file."""
+    for k, b in enumerate(e.benchmarks):
+        held = {x.key for x in e.benchmarks[:k] if x.rebalance != "static-mix"}
+        if b.rebalance == "static-mix" and b.of not in held:
+            raise ExperimentError(f"{path}: a static-mix benchmark names an earlier, held benchmark in `of`")
+    loaded = {t for u in (e.universe, *(b.universe for b in e.benchmarks)) for t in cat.universe(u)}
+    if set(e.fund_starts) - loaded:
+        raise ExperimentError(f"{path}: fund_starts names funds the e never loads")
+    if e.calendar and e.calendar not in cat.universe(e.universe):
+        raise ExperimentError(f"{path}: the calendar fund {e.calendar} is not in {e.universe}")
+    configurations = e.prior_gate_runs + len(e.runs)
+    if e.trials is not None and e.trials < configurations:
+        raise ExperimentError(
+            f"{path}: deflated_sharpe.trials {e.trials} is below the {configurations} "
+            "configurations already counted (earlier es' and this one's)"
+        )
 
 
 def _check_gate(path: Path, e: Experiment) -> None:

@@ -9,6 +9,7 @@ from typing import Any
 from tradingbot.strategy.base import Strategy
 from tradingbot.strategy.rotation import RotationParams, RotationStrategy
 from tradingbot.strategy.trend import TrendParams, TrendStrategy
+from tradingbot.strategy.turn_of_month import TurnParams, TurnStrategy
 
 
 def _trend(params: TrendParams) -> Strategy:
@@ -19,11 +20,16 @@ def _rotation(params: RotationParams) -> Strategy:
     return RotationStrategy(params)
 
 
+def _turn(params: TurnParams) -> Strategy:
+    return TurnStrategy(params)
+
+
 # name -> (params class, constructor); a new strategy adds one line here. `Any` because each
 # entry pairs its own params class with its constructor, which a Mapping can't type per entry.
 REGISTRY: Mapping[str, tuple[type[Any], Callable[[Any], Strategy]]] = {
     "trend": (TrendParams, _trend),
     "rotation": (RotationParams, _rotation),
+    "turn-of-month": (TurnParams, _turn),
 }
 
 

@@ -23,7 +23,7 @@ import subprocess
 import sys
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -62,6 +62,7 @@ ROOT = exp.ROOT
 TRIAL_LOG = ROOT / "research" / "trial-log.md"
 REPLAY_NOTE = "**Replay** of a logged trial through the current code; nothing was added to the trial log."
 LEGACY_CELLS = 7  # rows written before experiment files: no experiment, pool, cash or hash
+CASH_CELL = 9  # the cash setting is the tenth cell
 
 
 class RunError(Exception):
@@ -155,6 +156,10 @@ def load_data(folder: Path, e: exp.Experiment, cat: catalogue.Catalogue) -> Data
         if not loaded[instrument]:
             raise RunError(f"{ticker} has no data in the pools {list(e.pools)}")
     history = {i: bars for i, bars in loaded.items() if i.ticker in tickers}
+    if e.calendar:  # the strategy's funds trade on the calendar fund's sessions once it has them
+        sessions = {b.day for i, bars in history.items() if i.ticker == e.calendar for b in bars}
+        first = min(sessions)
+        history = {i: [b for b in bars if b.day < first or b.day in sessions] for i, bars in history.items()}
     if e.common_start:  # every series from the first day all funds have
         start = max(bars[0].day for bars in history.values())
         history = {i: [b for b in bars if b.day >= start] for i, bars in history.items()}
@@ -212,6 +217,8 @@ def config_hash(e: exp.Experiment, cat: catalogue.Catalogue, spec: exp.RunSpec, 
     }
     if e.fund_starts:  # only when set, so earlier experiments' logged hashes stay valid
         key["fund_starts"] = {t: d.isoformat() for t, d in sorted(e.fund_starts.items())}
+    if e.calendar:
+        key["calendar"] = e.calendar
     return hashlib.sha256(json.dumps(key, sort_keys=True, default=str).encode()).hexdigest()[:12]
 
 
@@ -242,6 +249,12 @@ def run_one(  # noqa: PLR0913, PLR0917 - one run's inputs
     ), result
 
 
+def average_exposure(result: Result, start: date) -> float:
+    """The run's invested share of equity at each close from `start`, averaged."""
+    kept = [(e, c) for (d, e), c in zip(result.equity, result.cash, strict=True) if d >= start]
+    return statistics.fmean(1 - float(c) / float(e) for e, c in kept)
+
+
 def same_decisions_when_cut(
     history: Mapping[Instrument, Sequence[Bar]], strategy: Strategy, config: BacktestConfig, start: date
 ) -> bool:
@@ -256,6 +269,7 @@ def same_decisions_when_cut(
     cut = next((d for d in days if d > middle), None)
     if cut is None:
         return False
+    config = replace(config, calendar=days)  # the cut run still knows the calendar ahead, as live does
     full = run(history, strategy, config)
     part = run({i: [b for b in bars if b.day <= cut] for i, bars in history.items()}, strategy, config)
     decided = [(d, x.reason, x.approved) for d, x in full.decisions if d <= cut]
@@ -267,11 +281,19 @@ def same_decisions_when_cut(
 
 
 def benchmarks(
-    e: exp.Experiment, data: Data, cat: catalogue.Catalogue, start: date
+    e: exp.Experiment, data: Data, cat: catalogue.Catalogue, start: date, *, exposure: float = 0.0
 ) -> dict[str, BenchmarkSeries]:
-    out = {}
+    """Each benchmark from `start`; a static mix holds `exposure` (the base run's average) of an
+    earlier one and the rest in cash at the base cash rate."""
+    out: dict[str, BenchmarkSeries] = {}
     funds = {**data.history, **data.others}
     for b in e.benchmarks:
+        if b.rebalance == "static-mix":
+            held = out[b.of]
+            mixed = criteria.static_mix(held.days, held.equity, exposure, data.cash_rate(e.cash[0]))
+            name = f"{b.name}: {exposure:.0%} in {held.short}, the rest in cash"
+            out[b.key] = BenchmarkSeries(name, b.short, held.days, mixed)
+            continue
         tickers = set(cat.universe(b.universe))
         chosen = {i: bars for i, bars in funds.items() if i.ticker in tickers}
         if b.rebalance == "january":
@@ -326,6 +348,7 @@ class LogRow:
     costs: str
     sharpe: float
     experiment: str  # "" for rows written before experiment files
+    cash: str = ""  # "" for rows written before cash settings
 
 
 def read_log(text: str) -> list[LogRow]:
@@ -335,7 +358,13 @@ def read_log(text: str) -> list[LogRow]:
         if len(cells) < LEGACY_CELLS:
             raise RunError(f"a malformed trial-log row: {line[:60]}")
         rows.append(
-            LogRow(cells[0], cells[2], float(cells[4]), cells[7] if len(cells) > LEGACY_CELLS else "")
+            LogRow(
+                cells[0],
+                cells[2],
+                float(cells[4]),
+                cells[7] if len(cells) > LEGACY_CELLS else "",
+                cells[9] if len(cells) > CASH_CELL else "",
+            )
         )
     return rows
 
@@ -360,7 +389,8 @@ def prior_sharpes(
     for prior_id in e.prior:
         prior = exp.load(e.path.parent / f"{prior_id}.toml")
         logged = _mine(prior, rows)
-        gate += [r.sharpe for r in logged if r.costs == prior.gate_costs]
+        # a configuration counts once: at the gate's costs and the base cash setting
+        gate += [r.sharpe for r in logged if r.costs == prior.gate_costs and r.cash in ("", prior.cash[0])]
         every += [r.sharpe for r in logged]
     if (len(gate), len(every)) != (e.prior_gate_runs, e.prior_runs):
         raise RunError(
@@ -370,7 +400,7 @@ def prior_sharpes(
         )
     if rerun:  # a rerun is a new trial: the experiment's own earlier runs count too
         own = _mine(e, rows)
-        gate += [r.sharpe for r in own if r.costs == e.gate_costs]
+        gate += [r.sharpe for r in own if r.costs == e.gate_costs and r.cash in ("", e.cash[0])]
         every += [r.sharpe for r in own]
     return gate, every
 
@@ -430,7 +460,7 @@ def evaluate(
         base=base,
         neighbours=[runs[(n.name, gate_costs, base_cash)] for n in e.neighbours],
         others=[r for k, r in runs.items() if (k[1], k[2]) != (gate_costs, base_cash)],
-        benchmarks=benchmarks(e, data, cat, start),
+        benchmarks=benchmarks(e, data, cat, start, exposure=average_exposure(base_result, start)),
         gate_costs=gate_costs,
         samples=e.samples,
         seed=e.seed,

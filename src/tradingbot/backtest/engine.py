@@ -67,6 +67,9 @@ class BacktestConfig:
     # Interest on uninvested cash, percent a year by date (the latest on or before each day
     # applies); None means cash earns nothing.
     cash_rate: Mapping[date, float] | None = None
+    # The trading calendar `Strategy.decision_days` sees, future sessions included as the live
+    # calendar knows them (ADR-0021); None means the history's own days.
+    calendar: Sequence[date] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,7 +135,7 @@ class _CashRate:
 def _run(history: Mapping[Instrument, Sequence[Bar]], strategy: Strategy, config: BacktestConfig) -> Result:
     by_day = {i: {b.day: b for b in bars} for i, bars in history.items()}
     days = sorted({d for bars in by_day.values() for d in bars})
-    decision_days = strategy.decision_days(days)
+    decision_days = strategy.decision_days(days if config.calendar is None else config.calendar)
     rate = _CashRate(config.cash_rate, days[0]) if config.cash_rate is not None and days else None
     book = _Book(config.initial_cash, {i: ZERO for i in history})
     mark = config.initial_cash

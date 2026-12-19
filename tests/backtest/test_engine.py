@@ -224,3 +224,16 @@ def test_the_default_still_decides_every_month(result) -> None:
 def test_signal_months_must_be_calendar_months(months: frozenset[int]) -> None:
     with pytest.raises(ValueError, match="signal_months"):
         TrendParams(signal_months=months)
+
+
+def test_a_given_calendar_is_what_decision_days_sees(history) -> None:
+    seen: list[list[date]] = []
+
+    class Recording(TrendStrategy):
+        def decision_days(self, sessions):  # type: ignore[no-untyped-def]
+            seen.append(list(sessions))
+            return super().decision_days(sessions)
+
+    calendar = weekdays(date(2000, 1, 3), 10)
+    run(history, Recording(TrendParams()), BacktestConfig(Decimal(1000), STEPS, calendar=calendar))
+    assert seen == [calendar]

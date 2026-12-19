@@ -356,6 +356,15 @@ def _gbp_closes(history: Mapping[Instrument, Sequence[Bar]]) -> dict[Instrument,
     }
 
 
+def static_mix(days: Sequence[date], equity: Sequence[float], exposure: float, rate: CashRate) -> list[float]:
+    """`exposure` of a series and the rest in cash at `rate`, reset to those weights every
+    session at no cost (Spec B's static mix), starting at the series' first value."""
+    out = [equity[0]]
+    for r, c in zip(returns_of(equity), rate.returns(days), strict=True):
+        out.append(out[-1] * (1 + exposure * r + (1 - exposure) * c))
+    return out
+
+
 def equal_weight_held(
     history: Mapping[Instrument, Sequence[Bar]], initial: float
 ) -> tuple[list[date], list[float]]:

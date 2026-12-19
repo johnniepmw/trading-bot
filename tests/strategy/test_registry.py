@@ -5,15 +5,20 @@ import pytest
 from tradingbot.strategy.registry import REGISTRY, build
 from tradingbot.strategy.rotation import RotationParams, RotationStrategy
 from tradingbot.strategy.trend import TrendParams, TrendStrategy
+from tradingbot.strategy.turn_of_month import TurnParams, TurnStrategy
 
 
 def test_trend_is_registered_with_the_specs_defaults() -> None:
     assert build("trend") == TrendStrategy(TrendParams())
-    assert set(REGISTRY) == {"trend", "rotation"}
+    assert set(REGISTRY) == {"trend", "rotation", "turn-of-month"}
 
 
 def test_rotation_is_registered_with_the_specs_defaults() -> None:
     assert build("rotation") == RotationStrategy(RotationParams())
+
+
+def test_turn_of_month_is_registered_with_the_specs_defaults() -> None:
+    assert build("turn-of-month") == TurnStrategy(TurnParams())
 
 
 def test_experiment_params_override_the_defaults() -> None:
