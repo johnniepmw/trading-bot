@@ -119,3 +119,5 @@ def test_a_sell_of_something_held_is_always_approved(
             assert d.approved is not None, d.reason  # liveness: sells are never blocked by limits
             assert d.approved.order.quantity % step == 0  # on the step, full exits included
             left[d.order.instrument] -= d.approved.order.quantity
+        else:
+            assert d.approved is None, d.reason  # less than one step (or nothing) left to sell

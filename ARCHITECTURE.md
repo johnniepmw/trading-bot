@@ -94,8 +94,8 @@ Each should have a test; the ones marked (Phase 0) already do.
   spend more than available cash); no new buys at 20% below the high-water mark; no buy
   takes a holding above 30% of equity (price moves can still push one higher); the daily-loss pause can't be looser than 5%. `Limits` may
   only be tighter. `risk.review` passes, shrinks or rejects every order; buys fail closed
-  on a missing high-water mark, quote, quantity step or GBP price; sells are never blocked
-  (`tests/risk/`, 100% branch coverage enforced).
+  on a missing high-water mark, quote, quantity step or GBP price; sells are never blocked by
+  limits, only rounded down to the quantity step (`tests/risk/`, 100% branch coverage enforced).
 - **Account data stays private**: balances, positions, orders, fills, P&L and raw broker
   responses never appear in Actions logs, PR or issue comments, check summaries or
   artifacts (ADR-0014).

@@ -39,6 +39,8 @@ A dry run never sends an alert. A deploy that fails opens a GitHub `incident` is
 | `no high-water mark` / `lower than an earlier` / `ledger file missing` | The ledger isn't set up, or was reset or damaged | See ledger-setup.md; never re-seed after a loss |
 | `rejected: daily loss limit` / `drawdown stop` / `no day-start equity` | Risk vetoed buys for the day (sells still go through) | Expected after a bad day or a gap of more than 5 days; the drawdown stop needs you to decide |
 
+Not stops (WARNING lines in the logs, no email): `floored to the quantity step (the remainder stays held)` and `the holding is below the quantity step` mean a fund held off its quantity step (a reinvested dividend or a trade by hand) was sold down to the step, leaving a remainder too small to sell. It repeats at each month end the fund is out of trend. To clear it, sell the remainder in the Trading 212 app. Do so before a fund is removed from `config/bot.toml`: a position in a fund outside the universe stops every run.
+
 **If the bot's Gmail app password may have leaked**: revoke it at Google (the bot's Google
 Account → Security → App passwords), make a new one, and store it as a new version
 (secret-set runbook, `NAME=gmail-sender`). Never disable or destroy the secret's only
