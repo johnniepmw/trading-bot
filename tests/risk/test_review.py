@@ -258,12 +258,12 @@ def test_a_quote_in_another_currency_than_the_instrument_is_rejected() -> None:
     assert d.reason == "rejected: quote currency does not match instrument"
 
 
-def test_a_partial_sell_rounds_down_to_the_step_but_a_full_exit_is_exact() -> None:
+def test_a_partial_sell_and_a_full_exit_both_round_down_to_the_step() -> None:
     [partial] = review([sell("1.005")], state(holdings={VWRP: Decimal(3)}))
     assert approved_qty(partial) == Decimal("1.00")
     assert partial.reason == "shrunk: to the quantity step"
     [full] = review([sell("5")], state(holdings={VWRP: Decimal("2.345")}))
-    assert approved_qty(full) == Decimal("2.345")  # all of it, even off-step
+    assert approved_qty(full) == Decimal("2.34")  # the broker refuses 2.345; 0.005 stays held
     [tiny] = review([sell("0.004")], state(holdings={VWRP: Decimal(3)}))
     assert tiny.reason == "rejected: below the quantity step"
 
@@ -395,8 +395,25 @@ def test_a_sell_of_a_fund_with_no_holding_record_is_rejected() -> None:
     assert d.approved is None and d.reason == "rejected: nothing to sell"
 
 
-def test_selling_exactly_the_holding_is_exact_even_off_the_quantity_step() -> None:
+def test_selling_exactly_the_holding_on_the_quantity_step_passes() -> None:
+    [d] = review([sell("1.23")], state(holdings={VWRP: Decimal("1.23")}))
+    assert approved_qty(d) == Decimal("1.23") and d.reason == "passed"
+
+
+def test_a_full_exit_off_the_quantity_step_is_floored_and_leaves_the_remainder() -> None:
+    # the broker refuses quantities off the step, so an exact off-step exit would stop every run
     [d] = review([sell("1.234567")], state(holdings={VWRP: Decimal("1.234567")}))
+    assert approved_qty(d) == Decimal("1.23")
+    assert d.reason == "shrunk: to the holding, floored to the quantity step (the remainder stays held)"
+
+
+def test_a_full_exit_of_less_than_one_step_is_rejected_and_the_holding_stays() -> None:
+    [d] = review([sell("0.004")], state(holdings={VWRP: Decimal("0.004")}))
+    assert (d.approved, d.reason) == (None, "rejected: the holding is below the quantity step")
+
+
+def test_a_full_exit_with_no_known_step_sells_the_exact_holding() -> None:
+    [d] = review([sell("1.234567")], state(holdings={VWRP: Decimal("1.234567")}, steps={}))
     assert approved_qty(d) == Decimal("1.234567") and d.reason == "passed"
 
 
