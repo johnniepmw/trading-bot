@@ -99,6 +99,7 @@ def test_a_valid_file_loads_into_typed_values(tmp_path: Path) -> None:
             "broker_ticker VWRPl_EQ is listed twice",
         ),
         (('broker_ticker = "SGLNl_EQ"', 'broker_ticker = "SGLN"'), "broker_ticker must look like"),
+        (('broker_ticker = "SGLNl_EQ"', 'broker_ticker = "SSACl_EQ"'), "names another fund"),
         (('broker_ticker = "SGLNl_EQ"', "broker_ticker = 5"), "broker_ticker must look like"),
         (('broker_ticker = "SGLNl_EQ"\n', ""), "broker_ticker"),  # missing
     ],

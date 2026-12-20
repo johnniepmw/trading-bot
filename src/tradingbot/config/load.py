@@ -16,7 +16,7 @@ from pathlib import Path
 from types import MappingProxyType
 
 from tradingbot.config.types import BotConfig, LimitsConfig
-from tradingbot.domain.market import Instrument, is_benchmark_only
+from tradingbot.domain.market import Instrument, base_ticker, is_benchmark_only
 from tradingbot.domain.money import Currency
 from tradingbot.risk.limits import Limits
 
@@ -90,8 +90,8 @@ def _universe(raw: object) -> tuple[Mapping[Instrument, Decimal], Mapping[Instru
         broker_ticker = entry["broker_ticker"]
         if not isinstance(broker_ticker, str) or not _BROKER_TICKER.fullmatch(broker_ticker):
             raise ConfigFileError(f"{ticker} broker_ticker must look like VWRPl_EQ, got {broker_ticker!r}")
-        if broker_ticker in tickers.values():
-            raise ConfigFileError(f"{ticker} broker_ticker {broker_ticker} is listed twice")
+        if base_ticker(broker_ticker) != ticker.upper():
+            raise ConfigFileError(f"{ticker} broker_ticker {broker_ticker} names another fund")
         tickers[instrument] = broker_ticker
     return MappingProxyType(universe), MappingProxyType(tickers)
 
