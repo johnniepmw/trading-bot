@@ -436,10 +436,14 @@ def _mine(e: exp.Experiment, rows: Sequence[LogRow]) -> list[LogRow]:
 
 
 def prior_sharpes(
-    e: exp.Experiment, rows: Sequence[LogRow], *, rerun: bool = False
+    e: exp.Experiment, rows: Sequence[LogRow], *, rerun: bool = False, replay: bool = False
 ) -> tuple[list[float], list[float]]:
     """Earlier experiments' logged per-day Sharpes for this one's Deflated Sharpe, never
-    recomputed; refused unless the counts are exactly the pinned ones."""
+    recomputed; refused unless the counts are exactly the pinned ones. A replay counts the rows
+    logged before the experiment's first run, as that run did."""
+    own = _mine(e, rows)
+    if replay and own:
+        rows = rows[: rows.index(own[0])]
     gate: list[float] = []
     every: list[float] = []
     for prior_id in e.prior:
@@ -455,7 +459,6 @@ def prior_sharpes(
             f"for {list(e.prior)}; found {len(gate)} and {len(every)}"
         )
     if rerun:  # a rerun is a new trial: the experiment's own earlier runs count too
-        own = _mine(e, rows)
         gate += [r.sharpe for r in own if r.costs == e.gate_costs and r.cash in ("", e.cash[0])]
         every += [r.sharpe for r in own]
     return gate, every
@@ -826,7 +829,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: PLR0911 - each refu
     existing = args.trial_log.read_text() if args.trial_log.exists() else ""
     try:
         rows = read_log(existing)
-        prior_gate, prior_all = prior_sharpes(e, rows, rerun=bool(args.rerun_reason))
+        prior_gate, prior_all = prior_sharpes(e, rows, rerun=bool(args.rerun_reason), replay=args.replay)
     except (RunError, exp.ExperimentError, ValueError) as error:
         return refuse(f"{args.trial_log}: {error}")
     ran = [k for k, r in enumerate(rows) if r in _mine(e, rows)]

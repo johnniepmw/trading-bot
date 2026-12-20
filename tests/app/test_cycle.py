@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from tests.bars import weekdays
+from tests.ledgers import closes_ledgers  # noqa: F401 - autouse: close what tests open
 from tradingbot.app.cycle import CycleConfig, CycleReport, _OneFetchPerRun, run_cycle
 from tradingbot.brokers.fake.broker import FakeBroker
 from tradingbot.brokers.port import AccountSnapshot, BrokerError, NoQuoteError

@@ -14,9 +14,15 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from tradingbot.brokers.trading212.client import DEMO_BASE
+from tradingbot.brokers.trading212.orders import BROKER_TICKERS
+from tradingbot.config.load import load_config
 
 NOW = datetime(2026, 11, 23, 9, 0, tzinfo=UTC)
-CURRENCY = {"VWRPl_EQ": "GBP", "SGLNl_EQ": "GBX"}
+CURRENCY = {"VWRPl_EQ": "GBP", "SGLNl_EQ": "GBX", "IGLTl_EQ": "GBP"}
+
+
+# each fund's quantity step as the bot is configured with it (Trading 212 refuses finer ones)
+STEPS = {BROKER_TICKERS[i.ticker]: step for i, step in load_config().universe.items()}
 
 
 def _problem(status: int, code: str) -> tuple[int, bytes]:
@@ -124,7 +130,7 @@ class Trading212Sim:
         if not isinstance(quantity, Decimal | int) or quantity == 0:
             return _problem(400, "bad-request")
         quantity = Decimal(quantity)
-        if quantity != quantity.quantize(Decimal("0.001")):
+        if quantity % STEPS.get(str(ticker), Decimal("0.001")) != 0:
             return _problem(400, "quantity-precision-mismatch")
         if quantity > 0 and self._value(ticker, quantity) > self.cash:
             return _problem(400, "insufficient-funds")  # a guess: unrecorded

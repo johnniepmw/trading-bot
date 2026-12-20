@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from tests.app.fake_store import FakeStore
+from tests.ledgers import closes_ledgers  # noqa: F401 - autouse: close what tests open
 from tradingbot.app.remote_ledger import (
     LEDGER_OBJECT,
     LOCK_OBJECT,

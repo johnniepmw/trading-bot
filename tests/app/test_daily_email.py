@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.ledgers import closes_ledgers  # noqa: F401 - autouse: close what tests open
 from tradingbot.app.calendar import TradingCalendar
 from tradingbot.app.daily_email import SMTP_HOST, SMTP_PORT, EmailError, Sender, read_sender, send
 from tradingbot.app.glance_facts import glance_input

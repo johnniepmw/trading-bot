@@ -6,6 +6,7 @@ import logging
 
 import pytest
 
+from tests.ledgers import closes_ledgers  # noqa: F401 - autouse: close what tests open
 from tradingbot.app.__main__ import main
 from tradingbot.app.flags import Flags, FlagSpec
 from tradingbot.app.pause import PauseRequests
