@@ -323,3 +323,11 @@ ceilings beyond what an accepted ADR-0023 adds; ML; running two strategies live 
   "whatever the backtests show", but A and B were NO-GO, so building it now would only shadow
   two failed rules. Default unless the owner says otherwise: hold step 3 until a spec passes
   its gate (step 7 needs the same live plumbing), and close this plan after Spec D.
+- 2026-12-20: step 6 extended for Spec D: `research/intraday/fx.py` (the OANDA export, verified
+  as the SPY one is, reduced to New York hour boundaries on weekdays: the boundary minute's open
+  mid and the last close before it), `research/intraday/time_of_day.py` (the schedule, its legs,
+  the curve with costs as a spread a round trip, the lookahead check), two claim criteria
+  (`legs_return_positive`, `period_return_positive`) and `experiments/spec-d.toml` (frozen at
+  551d37a; prior 31 configurations and 164 runs; N 34). Tests on synthetic exports, including
+  the US/UK clock-mismatch weeks and the 08:00 reversal (AC9). Next: pin the owner's OANDA
+  manifest and run Spec D once.

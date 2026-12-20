@@ -139,6 +139,7 @@ class Evaluation:
     holdout: Run | None = None  # the one look: statistics from the first hold-out session
     rate: CashRate = NO_INTEREST  # the base cash setting's: every Sharpe is over it
     pools: Mapping[str, tuple[date, date | None]] = field(default_factory=dict)  # name: [start, end)
+    legs: Mapping[str, float] = field(default_factory=dict)  # a rule's legs: each one's return alone
     figures: dict[str, float] = field(default_factory=dict)  # filled in by the criteria
 
     @property
@@ -250,6 +251,30 @@ def pool_sharpe_above(ev: Evaluation, *, label: str, pool: str, sharpe: float) -
     return Row(label, f"Sharpe {s['sharpe']:.2f} from {days[0]} to {days[-1]}", s["sharpe"] > sharpe)
 
 
+def legs_return_positive(ev: Evaluation, *, label: str) -> Row:
+    """Every leg of the base rule earns a positive return over the window on its own (at the gate
+    costs, with no interest: the effect alone); a rule without legs fails."""
+    figures = ", ".join(f"{name} {r:+.1%}" for name, r in ev.legs.items())
+    return Row(label, figures or "no legs", bool(ev.legs) and all(r > 0 for r in ev.legs.values()))
+
+
+def period_return_positive(  # noqa: PLR0913 - the period and the run that are read
+    ev: Evaluation, *, label: str, costs: str, cash: str, start: date, end: date
+) -> Row:
+    """The base configuration's return from `start` to `end` (both inclusive), at a cost level
+    and cash setting, strictly positive; a period with no days in the run fails."""
+    run = next(
+        (r for r in (ev.base, *ev.others) if (r.label, r.costs, r.cash) == (ev.base.label, costs, cash)), None
+    )
+    if run is None:
+        return Row(label, f"no base run at {costs} costs, cash {cash}", False)
+    inside = [k for k, d in enumerate(run.days) if start <= d <= end]
+    if not inside or inside[0] == 0:
+        return Row(label, f"the run has no days from {start} to {end}", False)
+    r = run.equity[inside[-1]] / run.equity[inside[0] - 1] - 1
+    return Row(label, f"{r:+.1%} from {run.days[inside[0]]} to {run.days[inside[-1]]}", r > 0)
+
+
 CRITERIA: Mapping[str, Criterion] = {
     "lookahead": lookahead,
     "stability": stability,
@@ -259,6 +284,8 @@ CRITERIA: Mapping[str, Criterion] = {
     "holdout_no_worse_than_worst_window": holdout_no_worse_than_worst_window,
     "beats_benchmark": beats_benchmark,
     "pool_sharpe_above": pool_sharpe_above,
+    "legs_return_positive": legs_return_positive,
+    "period_return_positive": period_return_positive,
 }
 
 CLAIM = "claim"  # where a profile puts the experiment's own criterion 3 rows

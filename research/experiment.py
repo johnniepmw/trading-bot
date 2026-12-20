@@ -12,6 +12,7 @@ import inspect
 import re
 import subprocess
 import tomllib
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
@@ -19,7 +20,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from research import catalogue, criteria
-from research.intraday import momentum
+from research.intraday import momentum, time_of_day
 from tradingbot.strategy import registry
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -233,7 +234,7 @@ def _check_names(path: Path, e: Experiment, cat: catalogue.Catalogue) -> None:
     try:
         for run in e.runs:
             if e.engine == "intraday":
-                momentum.build(e.strategy, run.params)
+                intraday_build(e.strategy)(e.strategy, run.params)
             else:
                 registry.build(e.strategy, run.params)
         universes = [e.universe] if e.engine == "daily" else []
@@ -243,6 +244,11 @@ def _check_names(path: Path, e: Experiment, cat: catalogue.Catalogue) -> None:
             cat.pool(pool)
     except (KeyError, ValueError, TypeError, catalogue.CatalogueError) as error:
         raise ExperimentError(f"{path}: {error}") from None
+
+
+def intraday_build(strategy: str) -> Callable[[str, Mapping[str, Any]], object]:
+    """The intraday harness's rule builder for a strategy: Spec D's time of day, or Spec C's momentum."""
+    return time_of_day.build if strategy in time_of_day.STRATEGIES else momentum.build
 
 
 def _check_intraday(path: Path, e: Experiment) -> None:
@@ -315,6 +321,10 @@ def _check_gate(path: Path, e: Experiment) -> None:
             raise ExperimentError(f"{path}: claim benchmark {c['benchmark']!r} is not defined")
         if "pool" in c and c["pool"] not in e.pools:
             raise ExperimentError(f"{path}: claim pool {c['pool']!r} isn't one of the experiment's pools")
+        if "costs" in c and c["costs"] not in e.costs:
+            raise ExperimentError(f"{path}: claim costs {c['costs']!r} isn't one of the experiment's levels")
+        if "cash" in c and c["cash"] not in e.cash:
+            raise ExperimentError(f"{path}: claim cash {c['cash']!r} isn't one of the experiment's settings")
     if e.gate in {"profit-first", "profit-first-intraday"}:
         _check_profit_first(path, e)
     if (e.gate == "profit-first-intraday") != (e.engine == "intraday"):

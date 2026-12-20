@@ -1,6 +1,6 @@
 # Spec D's EUR/USD minute bars from OANDA instead of Dukascopy
 
-- **Status**: active: the script shipped in #123 (2026-12-19); waiting on the owner's export, then Spec D is built and run
+- **Status**: active: the script shipped in #123 (2026-12-19); Spec D built up to its run (2026-12-20); waiting on the owner's export, then Spec D is pinned and run
 - **Parent**: [experiment platform plan](2026-12-04-experiment-platform.md), Order of work step 0
   (data) for Spec D
 - **Spec**: [docs/strategies/eurusd-time-of-day.md](../../strategies/eurusd-time-of-day.md) (data section amended)
@@ -70,3 +70,7 @@ so this is not a new trial.
   `test_the_time_left_comes_from_the_runs_own_download_rate`. A simulated full run, cut off
   after 100 days and rerun, showed `resuming: 100 already in …` and April 2008 as 9 from the
   cache, 21 downloaded.
+- 2026-12-20: Spec D built up to its run (parent plan, step 6): the loader reads this export's
+  layout (`dev/eurusd-<year>.csv.gz`, the manifest's hashes, no `holdout/`). Left: the owner's
+  export, its manifest pinned in `experiments/spec-d.toml`, one run; then delete the Dukascopy
+  script (tech-debt).
