@@ -12,7 +12,7 @@ import pytest
 
 from tradingbot.brokers.port import BrokerError, BrokerTimeoutError, NoQuoteError, OrderStatus
 from tradingbot.brokers.trading212.broker import Trading212Broker
-from tradingbot.brokers.trading212.client import Trading212Client
+from tradingbot.brokers.trading212.client import DEMO_BASE, Trading212Client
 from tradingbot.domain.approval import ApprovedOrder
 from tradingbot.domain.market import Instrument, Order, Side
 from tradingbot.domain.money import Currency
@@ -214,3 +214,17 @@ def test_a_fund_with_a_step_but_no_broker_ticker_is_refused_at_start() -> None:
     client = Trading212Client(Canned({}), "k:s", clock=lambda: 0.0, sleep=lambda _: None)  # type: ignore[arg-type]
     with pytest.raises(BrokerError, match="both a quantity step and a Trading 212 ticker"):
         Trading212Broker(client, STEPS, {VWRP: "VWRPl_EQ"}, clock=lambda: NOW)
+
+
+def test_the_simulator_refuses_an_iglt_quantity_finer_than_its_step() -> None:
+    sim = Trading212Sim(Decimal(1000), {"IGLTl_EQ": Decimal(10)})
+    body = b'{"ticker": "IGLTl_EQ", "quantity": 1.234, "extendedHours": false}'
+    status, reply = sim("POST", f"{DEMO_BASE}/equity/orders/market", {"Authorization": "Basic x"}, body)
+    assert (status, b"quantity-precision-mismatch" in reply) == (400, True)
+
+
+def test_the_simulator_accepts_an_iglt_quantity_on_its_step() -> None:
+    sim = Trading212Sim(Decimal(1000), {"IGLTl_EQ": Decimal(10)})
+    body = b'{"ticker": "IGLTl_EQ", "quantity": 1.23, "extendedHours": false}'
+    status, _ = sim("POST", f"{DEMO_BASE}/equity/orders/market", {"Authorization": "Basic x"}, body)
+    assert status == 200

@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from tests.ledgers import closes_ledgers  # noqa: F401 - autouse: close what tests open
 from tradingbot.app import storage
 from tradingbot.app.storage import (
     GcsObjectStore,
