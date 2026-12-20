@@ -19,6 +19,9 @@ The export:
   days are asked for again.
   Delete the cache after the export: it holds hold-out data, unsplit;
 - retries rate limits, server errors and dropped connections, waiting longer each time;
+- prints progress: first how many days the cache already holds (a resumed run should show the
+  days it got before), then a line a month with the days done, how many came from the cache and
+  how many were downloaded, the time so far and an estimate of the time left;
 - refuses unusable data: a response that isn't EUR_USD M1 candles, an incomplete candle, a
   time off the minute, before its day or out of order, a price outside 0.5..2.5 or with more
   than 5 decimals, or a low above the open or close or a high below them. A candle at or after
@@ -78,6 +81,7 @@ MAX_BODY = 4 << 20  # a whole day of M1 bid and ask candles is about 300 KB
 SETTLING_DAYS = 2  # the newest days are asked for again, never cached
 PAUSE_SECONDS = 0.5  # under OANDA's 2 new connections a second (each request opens one)
 RETRIES = 5
+ESTIMATED_SECONDS_A_DAY = 0.8  # the pause plus a request, before the run has measured its own
 
 Opener = Callable[[str, Mapping[str, str]], bytes]
 
@@ -244,6 +248,10 @@ def day_candles(day: date, body: bytes) -> list[Candle]:
     return [c for c in candles if c.t < end]
 
 
+def cache_path(cache: Path, day: date) -> Path:
+    return cache / f"{day.isoformat()}.json.gz"
+
+
 def fetch_day(  # noqa: PLR0913, PLR0917 - the request's inputs
     day: date,
     headers: Mapping[str, str],
@@ -255,7 +263,7 @@ def fetch_day(  # noqa: PLR0913, PLR0917 - the request's inputs
     """The day's candles, from the cache if an earlier run got them. Only a settled day that
     parsed is cached, and a weekday only if it has minutes: a weekday without any and the
     newest two days are asked for again by a resumed run."""
-    path = cache / f"{day.isoformat()}.json.gz"
+    path = cache_path(cache, day)
     if path.exists():
         return day_candles(day, gzip.decompress(path.read_bytes()))
     for attempt in range(RETRIES):
@@ -323,6 +331,60 @@ def problems_of(tally: Tally) -> list[str]:
     return problems
 
 
+def _duration(seconds: float) -> str:
+    minutes = round(seconds / 60)
+    return f"{minutes // 60}h {minutes % 60:02d}m" if minutes >= 60 else f"{minutes}m"
+
+
+@dataclass
+class Progress:
+    """Progress lines on stderr: how much the cache already holds, then one line a month."""
+
+    total: int
+    cached: int  # days already in the cache when the run started
+    clock: Callable[[], float]
+    started: float = 0.0
+    done: int = 0
+    from_cache: int = 0  # this month
+    downloaded: int = 0  # this month
+    downloaded_all: int = 0
+    first_download: float | None = None  # the rate is timed from here: reading the cache is quicker
+
+    def start(self, first: date, last: date, cache: Path) -> None:
+        self.started = self.clock()
+        to_fetch = self.total - self.cached
+        resume = f"resuming: {self.cached} already in {cache}" if self.cached else f"nothing yet in {cache}"
+        _say(
+            f"{self.total} days to read, {first} to {last}; {resume}; {to_fetch} to download "
+            f"(about {_duration(to_fetch * ESTIMATED_SECONDS_A_DAY)})"
+        )
+
+    def day(self, *, cached: bool) -> None:
+        if not cached and self.first_download is None:
+            self.first_download = self.clock()
+        self.done += 1
+        self.from_cache += cached
+        self.downloaded += not cached
+
+    def month(self, month: date) -> None:
+        self.downloaded_all += self.downloaded
+        elapsed = self.clock() - self.started
+        left = self.total - self.cached - self.downloaded_all  # downloads still to come
+        rate = ESTIMATED_SECONDS_A_DAY
+        if self.first_download is not None and self.downloaded_all:
+            rate = (self.clock() - self.first_download) / self.downloaded_all
+        _say(
+            f"  {month:%Y-%m}: {self.done} of {self.total} days ({self.done * 100 // self.total}%); "
+            f"this month {self.from_cache} from the cache, {self.downloaded} downloaded; "
+            f"{_duration(elapsed)} so far, about {_duration(max(left, 0) * rate)} left"
+        )
+        self.from_cache = self.downloaded = 0
+
+
+def _say(line: str) -> None:
+    print(line, file=sys.stderr, flush=True)
+
+
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -336,6 +398,7 @@ def export(  # noqa: PLR0913 - the export's inputs
     *,
     accept_problems: bool = False,
     sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
 ) -> dict[str, Any]:
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise ExportError(f"{out} exists and is not empty: choose a new folder")
@@ -345,6 +408,11 @@ def export(  # noqa: PLR0913 - the export's inputs
     try:
         tally = Tally()
         files: dict[str, Any] = {}
+        days = [FROM + timedelta(days=i) for i in range((today - FROM).days)]
+        if not days:
+            raise ExportError(f"nothing to export before {today}")
+        progress = Progress(len(days), sum(cache_path(cache, d).exists() for d in days), clock)
+        progress.start(days[0], days[-1], cache)
         for year in range(FROM.year, today.year + 1):  # one file a year, streamed: bounded memory
             pool = "dev" if date(year, 1, 1) < HOLD_OUT_START else "holdout"
             name = f"{pool}/eurusd-{year}.csv.gz"
@@ -360,16 +428,20 @@ def export(  # noqa: PLR0913 - the export's inputs
                 writer.writerow(HEADER)
                 day = max(FROM, date(year, 1, 1))
                 while day.year == year and day < today:
+                    progress.day(cached=cache_path(cache, day).exists())
                     rows = day_rows(day, fetch_day(day, headers, opener, cache, today, sleep), tally)
                     writer.writerows(rows)
                     if rows:
                         count, first, last = count + len(rows), first or rows[0][0], rows[-1][0]
-                    day += timedelta(days=1)
+                    following = day + timedelta(days=1)
+                    if following.month != day.month or following == today:
+                        progress.month(day)
+                    day = following
             if not count:
                 path.unlink()
                 continue
             files[name] = {"rows": count, "first": first, "last": last, "sha256": _sha256(path)}
-            print(f"  {year}: {count} minutes", file=sys.stderr)
+            _say(f"  {year} written: {count} minutes")
         problems = problems_of(tally)
         if problems and not accept_problems:
             raise ExportError("data problems; nothing written:\n  " + "\n  ".join(problems))

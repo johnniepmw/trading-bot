@@ -392,6 +392,99 @@ def test_a_resumed_run_fetches_only_the_unsettled_days(tmp_path: Path) -> None:
     assert asked == ["2023-01-03", "2023-01-04"]
 
 
+# --- progress ------------------------------------------------------------------------------------
+class Clock:
+    """Time moves only when a test sets it."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def progress_lines(tmp_path: Path, out: str, capsys: pytest.CaptureFixture[str]) -> list[str]:
+    capsys.readouterr()
+    ex.export(tmp_path / out, tmp_path / "cache", HEADERS, FakeOanda(), TODAY, sleep=no_sleep, clock=Clock())
+    return capsys.readouterr().err.splitlines()
+
+
+@pytest.mark.usefixtures("short_history")
+def test_a_fresh_run_says_how_much_it_will_download(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lines = progress_lines(tmp_path, "eurusd", capsys)
+    assert lines[0] == (
+        "7 days to read, 2022-12-29 to 2023-01-04; "
+        f"nothing yet in {tmp_path / 'cache'}; 7 to download (about 0m)"
+    )
+
+
+@pytest.mark.usefixtures("short_history")
+def test_each_month_shows_days_done_cache_use_and_time(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lines = progress_lines(tmp_path, "eurusd", capsys)
+    assert lines[1:] == [
+        "  2022-12: 3 of 7 days (42%); this month 0 from the cache, 3 downloaded; 0m so far, about 0m left",
+        "  2022 written: 6 minutes",
+        "  2023-01: 7 of 7 days (100%); this month 0 from the cache, 4 downloaded; 0m so far, about 0m left",
+        "  2023 written: 9 minutes",
+    ]
+
+
+@pytest.mark.usefixtures("short_history")
+def test_a_resumed_run_shows_the_days_it_already_has(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    progress_lines(tmp_path, "eurusd", capsys)
+    lines = progress_lines(tmp_path, "again", capsys)
+    assert lines[0].endswith(f"resuming: 5 already in {tmp_path / 'cache'}; 2 to download (about 0m)")
+    assert lines[1].startswith("  2022-12: 3 of 7 days (42%); this month 3 from the cache, 0 downloaded")
+    assert lines[3].startswith("  2023-01: 7 of 7 days (100%); this month 2 from the cache, 2 downloaded")
+
+
+def test_the_time_left_comes_from_the_runs_own_download_rate(capsys: pytest.CaptureFixture[str]) -> None:
+    clock = Clock()
+    progress = ex.Progress(total=100, cached=0, clock=clock)
+    progress.start(date(2008, 1, 1), date(2008, 4, 9), Path("cache"))
+    progress.day(cached=False)
+    clock.now = 20.0
+    for _ in range(19):
+        progress.day(cached=False)
+    progress.month(date(2008, 1, 31))  # 20 downloads in 20 s: the 80 left take 80 s
+    assert capsys.readouterr().err.endswith("0m so far, about 1m left\n")
+
+
+def test_a_resumed_runs_time_left_ignores_the_time_spent_reading_the_cache(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    clock = Clock()
+    progress = ex.Progress(total=1_000, cached=900, clock=clock)
+    progress.start(date(2008, 1, 1), date(2010, 9, 26), Path("cache"))
+    for _ in range(900):
+        progress.day(cached=True)
+    clock.now = 7_200.0  # two hours reading the cache: no part of the download rate
+    progress.day(cached=False)
+    clock.now = 7_240.0
+    for _ in range(9):
+        progress.day(cached=False)
+    progress.month(
+        date(2010, 9, 26)
+    )  # 10 downloads in 40 s: the 90 left take 6 min (2h 20m if timed from the start)
+    assert capsys.readouterr().err.endswith("2h 01m so far, about 6m left\n")
+
+
+def test_nothing_to_export_is_a_clean_refusal(tmp_path: Path) -> None:
+    with pytest.raises(ex.ExportError, match="nothing to export"):
+        ex.export(tmp_path / "eurusd", tmp_path / "cache", HEADERS, FakeOanda(), ex.FROM, sleep=no_sleep)
+
+
+@pytest.mark.parametrize(("seconds", "text"), [(0, "0m"), (89, "1m"), (3_600, "1h 00m"), (5_430, "1h 30m")])
+def test_durations_read_as_hours_and_minutes(seconds: float, text: str) -> None:
+    assert ex._duration(seconds) == text
+
+
 # --- the export ---------------------------------------------------------------------------------------
 @pytest.mark.usefixtures("short_history")
 def test_minutes_split_by_utc_year_into_dev_and_hold_out(tmp_path: Path) -> None:
