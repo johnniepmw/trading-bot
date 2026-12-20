@@ -47,12 +47,16 @@ class Trading212Broker:
         self,
         client: Trading212Client,
         steps: Mapping[Instrument, Decimal],
+        tickers: Mapping[Instrument, str],
         clock: Callable[[], datetime],
     ) -> None:
-        """`steps`: each fund's quantity step from the config (Trading 212's precision differs
-        by fund: IGLT takes 2 decimals, most take 3; incident 2026-12-02)."""
+        """`steps` and `tickers`: each fund's quantity step and Trading 212 ticker from the
+        config (Trading 212's precision differs by fund: IGLT takes 2 decimals, most take 3;
+        incident 2026-12-02)."""
+        if set(steps) != set(tickers):
+            raise BrokerError("every traded fund needs both a quantity step and a Trading 212 ticker")
         self._client = client
-        self._tickers = Tickers(frozenset(steps))
+        self._tickers = Tickers(tickers)
         self._steps = dict(steps)
         self._clock = clock
 

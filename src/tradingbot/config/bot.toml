@@ -32,38 +32,46 @@ holidays = [
     "2027-12-27", "2027-12-28",
 ]
 
-# The strategy's trade funds (research/universe.toml; a test keeps the two in step).
+# The strategy's trade funds (research/universe.toml; a test keeps the two in step). Each
+# broker_ticker is Trading 212's London listing, checked in the owner's API check (2026-11-23).
 [[instrument]]
 ticker = "VWRP"
 currency = "GBP"
 quantity_step = "0.001"
+broker_ticker = "VWRPl_EQ"
 
 [[instrument]]
 ticker = "VUKE"
 currency = "GBP"
 quantity_step = "0.001"
+broker_ticker = "VUKEl_EQ"
 
 [[instrument]]
 ticker = "EMIM"
 currency = "GBX"
 quantity_step = "0.001"
+broker_ticker = "EMIMl_EQ"
 
 [[instrument]]
 ticker = "IGLT"
 currency = "GBP"
 quantity_step = "0.01"
+broker_ticker = "IGLTl_EQ"
 
 [[instrument]]
 ticker = "VAGP"
 currency = "GBP"
 quantity_step = "0.001"
+broker_ticker = "VAGPl_EQ"
 
 [[instrument]]
 ticker = "INXG"
 currency = "GBP"
 quantity_step = "0.001"
+broker_ticker = "INXGl_EQ"
 
 [[instrument]]
 ticker = "SGLN"
 currency = "GBX"
 quantity_step = "0.001"
+broker_ticker = "SGLNl_EQ"

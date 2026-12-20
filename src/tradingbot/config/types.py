@@ -23,6 +23,7 @@ class LimitsConfig:
 @dataclass(frozen=True)
 class BotConfig:
     universe: Mapping[Instrument, Decimal]  # traded instruments and their quantity steps
+    broker_tickers: Mapping[Instrument, str]  # each traded instrument's Trading 212 ticker
     limits: LimitsConfig
     schedule_time: time  # weekdays, Europe/London (the scheduler's time; the deploy window uses it)
     holidays: frozenset[date]  # London Stock Exchange closures on weekdays

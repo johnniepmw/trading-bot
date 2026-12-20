@@ -7,6 +7,7 @@ Per-environment wiring (APP_ENV, buckets, the broker's base URL) comes from env 
 
 from __future__ import annotations
 
+import re
 import tomllib
 from collections.abc import Callable, Mapping
 from datetime import date, time
@@ -64,14 +65,18 @@ def _limits(raw: object) -> LimitsConfig:
     return config
 
 
-def _universe(raw: object) -> Mapping[Instrument, Decimal]:
+_BROKER_TICKER = re.compile(r"[A-Za-z0-9]+_[A-Z]+(_[A-Z]+)*")  # e.g. VWRPl_EQ
+
+
+def _universe(raw: object) -> tuple[Mapping[Instrument, Decimal], Mapping[Instrument, str]]:
     if not isinstance(raw, list) or not raw:
         raise ConfigFileError("[[instrument]] must list at least one instrument")
     universe: dict[Instrument, Decimal] = {}
+    tickers: dict[Instrument, str] = {}
     for entry in raw:
         if not isinstance(entry, dict):
             raise ConfigFileError("each [[instrument]] must be a table")
-        _keys(entry, {"ticker", "currency", "quantity_step"}, "[[instrument]]")
+        _keys(entry, {"ticker", "currency", "quantity_step", "broker_ticker"}, "[[instrument]]")
         ticker = entry["ticker"]
         if not isinstance(ticker, str) or not ticker.isalnum():
             raise ConfigFileError(f"ticker must be letters and digits, got {ticker!r}")
@@ -80,8 +85,15 @@ def _universe(raw: object) -> Mapping[Instrument, Decimal]:
         if any(i.ticker.upper() == ticker.upper() for i in universe):
             raise ConfigFileError(f"{ticker} is listed twice")
         currency = _parse(entry["currency"], f"{ticker} currency", Currency)
-        universe[Instrument(ticker, currency)] = _positive(entry["quantity_step"], f"{ticker} quantity_step")
-    return MappingProxyType(universe)
+        instrument = Instrument(ticker, currency)
+        universe[instrument] = _positive(entry["quantity_step"], f"{ticker} quantity_step")
+        broker_ticker = entry["broker_ticker"]
+        if not isinstance(broker_ticker, str) or not _BROKER_TICKER.fullmatch(broker_ticker):
+            raise ConfigFileError(f"{ticker} broker_ticker must look like VWRPl_EQ, got {broker_ticker!r}")
+        if broker_ticker in tickers.values():
+            raise ConfigFileError(f"{ticker} broker_ticker {broker_ticker} is listed twice")
+        tickers[instrument] = broker_ticker
+    return MappingProxyType(universe), MappingProxyType(tickers)
 
 
 def _calendar(raw: object) -> tuple[frozenset[date], date]:
@@ -133,8 +145,10 @@ def load_config(path: Path = BUNDLED) -> BotConfig:
     if not isinstance(secret_path, str) or not secret_path.startswith("/secrets/"):
         raise ConfigFileError("operator_secret_path must be a path under /secrets/")
     holidays, until = _calendar(raw["calendar"])
+    universe, broker_tickers = _universe(raw["instrument"])
     return BotConfig(
-        universe=_universe(raw["instrument"]),
+        universe=universe,
+        broker_tickers=broker_tickers,
         limits=_limits(raw["limits"]),
         schedule_time=_parse(raw["schedule_time"], "schedule_time", _wall_clock),
         holidays=holidays,
