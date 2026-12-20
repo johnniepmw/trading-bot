@@ -4,6 +4,8 @@ Things noticed but deliberately left out of scope. One line each, newest first.
 Format: `- YYYY-MM-DD <area>: <problem> — <impact> — <suggested fix>`
 
 
+- 2026-12-20 closed plans (garden follow-up): code comments still point at plans now in `completed/`: `src/tradingbot/ledger/store.py:57` (monitoring), `src/tradingbot/app/dashboard.py:1`, `app/daily_email.py:1`, `report/page.py:1`, `report/glance.py:2`, `report/weekly.py:1` (dashboard and daily email). All are high-risk paths, so fix them in the next PR that touches those files rather than in a PR of their own
+- 2026-12-20 carried from Phase 1 (AC10, open question 0): feed the bootstrap's circuit-breaker levels back into `risk/`, and walk the owner through the stops' trade-offs (halving at 10%, buy stop at 20%, daily-loss pause, cap against sleeve size), once a strategy passes its gate; until then the ADR-0016 constants stand
 - 2026-12-13 plan paths in docstrings: `app/daily_email.py`, `app/dashboard.py`, `report/glance.py`, `report/page.py` and `report/weekly.py` cite `docs/exec-plans/active/` paths of plans now in `completed/` — left alone because `app/**` is high risk — fix the paths in the next PR that touches those files
 - 2026-11-21 agent-review (pre-existing, high): the required `agent-review` check is matched by name only, so a workflow on any branch with `checks: write` could create a passing `agent-review` check run on a PR head (the `risk-gate` status is now pinned to its own app; see docs/runbooks/risk-gate-app.md) — post the verdict through a dedicated app too and pin `integration_id` to it
 - 2026-11-21 kit escalate skill: says the owner comments `/approve-risk <first 7+ chars>`; risk-gate now needs the full 40-character SHA — change it upstream in the kit repo, then `make kit-sync`
