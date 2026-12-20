@@ -1,6 +1,6 @@
 # Monitoring: decision record, alerts, pause button, daily glance and dashboard
 
-- **Status**: active (spec agreed with the owner on 2026-11-22; build is spread over Phases 2–3)
+- **Status**: shipped (steps 1–5 live by 2026-11-24; closed 2026-12-20)
 - **Branch / PR**: `docs/monitoring-spec` (this spec), then one PR per step in the Plan
 - **Risk class**: this PR standard (docs only). Steps 1–5 high: they touch `ledger/**`, `app/**`, `brokers/**`, `infra/**` or secrets.
 - **Started**: 2026-11-22
@@ -77,3 +77,13 @@ configured owner address. The questions come from the owner's dashboard brainsto
 - 2026-11-22 step 1a review round 1 fixes — evidence: `test_ac1_the_end_time_comes_from_the_clock`, `test_ac1_a_reused_run_id_reports_the_died_attempt_and_stops`, `test_ac2_the_scale_factor_is_recorded`, `test_ac3_a_failed_equity_check_still_stores_an_unchecked_snapshot`, `test_ac3_a_run_stopped_before_reading_the_account_has_no_snapshot`, `test_ac3_the_preview_records_weights`, `test_ssac_is_refused_however_its_ticker_is_written`, `test_the_universe_cant_be_changed_after_the_check`; `make check` 549 passed; each fix removed fails a test
 - 2026-11-22 step 1a (AC1–AC3): ledger tables `runs`, `signal_records`, `risk_decisions`, `snapshots`, `snapshot_positions`, `previews` (created on open too: expand only); `run_cycle(version=...)` records start and end, reports unfinished runs once, stores the snapshot after the equity check, signals and decisions on the signal path, and the preview last in its own guard; SSAC refused by `CycleConfig` (`test_ssac_is_a_benchmark_and_can_never_be_traded`). AC4 waits for the API check — evidence: `make check` 536 passed; removing each recording behaviour fails a test
 - 2026-11-22 step 0: spec written from the owner's brainstorm and checked against step 7's code (`ledger/store.py`, `app/cycle.py`, `app/flags.py`) — evidence: this file
+
+## Outcome
+Steps 1–5 shipped between 2026-11-22 and 2026-11-24:
+- the decision record (AC1–AC4);
+- alerts (AC5, Phase 2 step 7a);
+- pause requests (AC6, Phase 2 step 7b);
+- the dashboard, slices 1–3 ([plan](2026-11-23-dashboard.md), ADR-0020);
+- the daily email ([plan](2026-11-23-daily-email.md)).
+
+The live mechanisms are being exercised in the [paper-trading acceptance plan](../active/2026-11-23-paper-trading-acceptance.md).

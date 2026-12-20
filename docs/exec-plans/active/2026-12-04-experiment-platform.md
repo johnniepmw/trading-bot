@@ -1,6 +1,6 @@
 # Experiment platform: strategies as plug-ins, experiments as config files
 
-- **Status**: approved by the owner 2026-12-04 ("re-architect first, then run the specs"); step 0 shipped (#98), step 1 in review
+- **Status**: active (2026-12-20): steps 0–2 shipped; Specs A, B and C were run, all NO-GO; Spec D waits on the owner's OANDA export; step 3 (live cycle and shadow mode, high risk) not started, owner decision pending (see the 2026-12-20 progress line)
 - **Branch / PR**: one PR per step in "Order of work"
 - **Risk class**: standard for `strategy/`, `portfolio/`, `backtest/`, `research/` and docs;
   **high** for `research/universe.toml`, `scripts/`, `config/`, the ledger, `app/`, `brokers/`
@@ -318,3 +318,8 @@ ceilings beyond what an accepted ADR-0023 adds; ML; running two strategies live 
   figures on the synthetic export are kept in `tests/research/old_runner_trial_1.json`, which the
   experiment runner's equivalence tests now check. The trend specs' frozen text still names it
   as the runner trials 1 and 2 first ran on.
+- 2026-12-20 (garden follow-up): step 3 (live cycle, ledger migration, shadow mode, dashboard;
+  high risk) hasn't started. The plan says shadow runs of Specs A and B start when it lands
+  "whatever the backtests show", but A and B were NO-GO, so building it now would only shadow
+  two failed rules. Default unless the owner says otherwise: hold step 3 until a spec passes
+  its gate (step 7 needs the same live plumbing), and close this plan after Spec D.

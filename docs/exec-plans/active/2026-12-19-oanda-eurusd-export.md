@@ -1,6 +1,6 @@
 # Spec D's EUR/USD minute bars from OANDA instead of Dukascopy
 
-- **Status**: active (built; waiting on the owner's `/approve-risk`, then the owner's export)
+- **Status**: active: the script shipped in #123 (2026-12-19); waiting on the owner's export, then Spec D is built and run
 - **Parent**: [experiment platform plan](2026-12-04-experiment-platform.md), Order of work step 0
   (data) for Spec D
 - **Spec**: [docs/strategies/eurusd-time-of-day.md](../../strategies/eurusd-time-of-day.md) (data section amended)

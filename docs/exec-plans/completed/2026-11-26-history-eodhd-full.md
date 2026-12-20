@@ -1,6 +1,6 @@
 # History export: EODHD's full history as the price source, Yahoo as the cross-check
 
-- **Status**: active
+- **Status**: shipped (#80, merged 2026-11-26; closed late, 2026-12-20)
 - **Branch / PR**: ccr-d0003009-0e03lt / one PR
 - **Risk class**: high (`scripts/**`, `research/universe.toml`, `tests/scripts/**`)
 - **Started**: 2026-11-26
@@ -42,3 +42,4 @@ the cross-check.
 - 2026-11-26 built: 73 export tests pass. Six planted breaks (Yahoo still used, no level check, no start check, a later request date, unscaled opens, uncounted skipped rows) each fail a test.
 
 ## Outcome
+Shipped in #80 on 2026-11-26. The owner's exports since then (trials 1 and 2, and the 2026-12-06 research export for Specs A and B) take EODHD's full history as the source and Yahoo as the cross-check. The plan stayed in `active/` by mistake after the merge.
