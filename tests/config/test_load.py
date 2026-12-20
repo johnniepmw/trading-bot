@@ -96,7 +96,7 @@ def test_a_valid_file_loads_into_typed_values(tmp_path: Path) -> None:
         (('holidays = ["2026-12-25", "2026-12-28"]', 'holidays = "2026-12-25"'), "list"),
         (
             ('broker_ticker = "SGLNl_EQ"', 'broker_ticker = "VWRPl_EQ"'),
-            "broker_ticker VWRPl_EQ is listed twice",
+            "names another fund",
         ),
         (('broker_ticker = "SGLNl_EQ"', 'broker_ticker = "SGLN"'), "broker_ticker must look like"),
         (('broker_ticker = "SGLNl_EQ"', 'broker_ticker = "SSACl_EQ"'), "names another fund"),
