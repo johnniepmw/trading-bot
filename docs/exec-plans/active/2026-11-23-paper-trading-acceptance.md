@@ -1,6 +1,6 @@
 # Paper-trading acceptance test plan
 
-- **Status**: active (2026-12-20): A1–A6, B1–B4, D6 passed; next D1 (kill switch on a month-end run, e.g. 4 Jan), the staging drills (D4, D5, E2, E4, E6) and the owner-run tests (D2, D3, D7, E1, E3, E5, E7); Stage C waits for the mark adjustment (before live)
+- **Status**: active (2026-12-20): A1–A6, B1–B4, D6 passed; D4, E2, E4, E6 passed as job-level drills (D4's staging leg is the owner's); next D7 (Mon 21 Dec, 06:50), D1 (Mon 4 Jan), D5 and the owner-run tests (D2, D3, E1, E3, E5, E7); Stage C waits for the mark adjustment (before live)
 - **Risk class**: standard (a plan; the steps run against the Trading 212 demo account only)
 - **Started**: 2026-11-23
 
@@ -95,6 +95,16 @@ each. You see an alert email for every adjustment.
 |---|---|---|---|
 | G1 | End-to-end technical audit | When the code is stable, after the paper period and before ADR-0009's live switch. Agent: a fresh session with no memory of building it reads the whole system as one: code, infra and IAM, workflows, secrets handling, dependencies, runbooks. Security first (threat model: a leaked key, a compromised dependency or CI token, a malicious PR, a wrong price, a public repo), then bugs and inefficiencies. Security reviewer, reviewer and architect over the whole repo, not a diff; the dependency audit; an IAM listing from the owner. Findings ranked, each with a fix or an owner decision | No open high or medium security finding; every other finding fixed or accepted by the owner; a written report in `docs/` (no account data) |
 
+## Decisions
+- 2026-12-20: the agent's staging drills (D4, E2, E4, E6) run as job-level drills in
+  `tests/app/test_job_drills.py`, not on staging. Agents hold no Google Cloud credentials (only
+  the `ops` and `deploy` workflows), staging's faults (a timeout after acceptance, a broker price
+  off the data) exist only inside the process, and staging's synthetic prices and fake quotes come
+  from the same closes, so they can't disagree. The drills run the whole job: lock, ledger
+  download and upload, the fake account saved between runs, and alert kinds. What they can't
+  show is the alert email from Cloud Monitoring. B3's run and the D-stage tests in prod show
+  that, and D4's optional staging leg would too.
+
 ## Evidence log
 | Date | Test | Run or execution | Result |
 |---|---|---|---|
@@ -111,4 +121,8 @@ each. You see an alert email for every adjustment.
 | 2026-12-04 | A2 (again) | owner's `t212_record.py --order` on the six unmeasured funds | pass after the fix: IGLT 0.01; VWRP takes 0.0001 (0.001 configured); VUKE, EMIM, VAGP, INXG 0.001 |
 | 2026-12-07 to 12-08 | B3 (re-run) | scheduled runs trading-bot-prod-p57qh (Mon 7 Dec, after #97) and trading-bot-prod-jfvzr (Tue 8 Dec) | pass: 4 buys sent (IGLT, VAGP, VUKE, VWRP, each in trend at a 14% target); all 4 shown filled in the demo app and recorded FILLED in the ledger; the next run sent nothing and had nothing open |
 | 2026-12-08 | B4 | ledger (dashboard Month end card) against the demo app's order history | pass: for all 4 fills, quantity, fill price and total match Trading 212's records; fees zero in both (the backtest assumes 0.15%); orders submitted 07:15, filled at the open |
+| 2026-12-20 | D4 | job-level drill `tests/app/test_job_drills.py::test_drill_d4_*` (the job on fakes, a local store for the buckets) | pass: a lock planted two hours earlier stops the run with alert `stale_lock` naming the dead execution; no orders; the run leaves the lock; after the owner's step (delete it) the next run sends the month end. Staging leg (owner, optional): plant `run.lock` in `trading-bot-515509-locks-staging`, execute a `run`, check the alert email arrives, then stale-lock.md |
+| 2026-12-20 | E2 | `test_drill_e2_*` | pass: the first order accepted then timed out; the run stopped (alert `cycle_stopped`) with the intent UNKNOWN; the next run matched it from the broker's records (FILLED), sent the rest, nothing twice |
+| 2026-12-20 | E4 | `test_drill_e4_*` | pass: on the next month end with the broker's prices 3% above the data, "price cross-check failed", alert `cycle_stopped`, no orders |
+| 2026-12-20 | E6 | `test_drill_e6_*` | pass: equity cut 6% then a further 6%: one `drawdown` alert at 5%, none the day after, one at 10%; the next month end runs below 90% of the peak. The cap's halving binds only on a buy, and this synthetic month end only sells: covered by `tests/risk/test_review.py::test_past_the_first_drawdown_tier_the_cap_halves` |
 | | | | |
