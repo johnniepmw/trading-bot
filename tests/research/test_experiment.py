@@ -18,6 +18,7 @@ from tradingbot.domain.money import Currency
 ROOT = exp.ROOT
 TRIAL_1 = ROOT / "experiments" / "trial-1.toml"
 TRIAL_2 = ROOT / "experiments" / "trial-2.toml"
+SPEC_A = ROOT / "experiments" / "spec-a.toml"
 UNIVERSE = ROOT / "research" / "universe.toml"
 
 
@@ -141,6 +142,37 @@ def test_status_lines_and_results_are_not_part_of_the_frozen_text() -> None:
 def test_results_appended_to_a_spec_frozen_without_any_leave_it_unchanged() -> None:
     frozen = "# Title\n\n## Rule\nhold 4\n"
     assert exp.spec_text(frozen + "\n## Results: dev\nNO-GO\n") == exp.spec_text(frozen)
+
+
+def test_a_spec_outside_docs_strategies_is_refused(tmp_path: Path) -> None:
+    path = edited(tmp_path, r'^spec = ".*"', 'spec = "docs/strategies/../../AGENTS.md"')
+    with pytest.raises(exp.ExperimentError, match="under docs/strategies/"):
+        exp.load(path)
+
+
+def test_a_min_funds_of_zero_is_refused(tmp_path: Path) -> None:
+    path = edited(tmp_path, r"min_funds = 8", "min_funds = 0", SPEC_A)
+    with pytest.raises(exp.ExperimentError, match="min_funds is at least 1"):
+        exp.load(path)
+
+
+def test_a_claim_on_a_pool_the_experiment_does_not_load_is_refused(tmp_path: Path) -> None:
+    path = edited(tmp_path, r"^pools = .*$", 'pools = ["seen"]', SPEC_A)
+    path.write_text(
+        path.read_text().replace(
+            "[bootstrap]",
+            """[[claim]]
+criterion = "pool_sharpe_above"
+label = "Untouched period alone"
+pool = "untouched"
+sharpe = 0.5
+
+[bootstrap]""",
+            1,
+        )
+    )
+    with pytest.raises(exp.ExperimentError, match="claim pool 'untouched'"):
+        exp.load(path)
 
 
 def test_a_missing_spec_file_is_refused(tmp_path: Path) -> None:

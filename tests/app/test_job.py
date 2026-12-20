@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from tests.brokers.t212_sim import Trading212Sim
+from tests.ledgers import closes_ledgers  # noqa: F401 - autouse: close what tests open
 from tradingbot.app.__main__ import build_flags
 from tradingbot.app.cycle import CycleStopError
 from tradingbot.app.daily_email import EmailError, Sender
