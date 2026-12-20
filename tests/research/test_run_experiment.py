@@ -361,6 +361,55 @@ def test_a_failed_lookahead_check_fails_the_first_row(
     assert (row.figures, row.ok) == ("decisions differ", False)
 
 
+def test_trial_2s_lookahead_cut_follows_a_quarter_end(
+    export: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    trial_2 = exp.load(experiment_file(tmp_path, TRIAL_2))
+    data = rx.load_data(export, trial_2, catalogue.load())
+    ends: list[date] = []
+    honest = rx.run
+
+    def spy(history, strategy, config):  # type: ignore[no-untyped-def]
+        ends.append(max(b.day for bars in history.values() for b in bars))
+        return honest(history, strategy, config)
+
+    monkeypatch.setattr(rx, "run", spy)
+    start = rx.evaluation_start(trial_2, data.history)
+    rx.same_decisions_when_cut(data.history, registry.build(trial_2.strategy, trial_2.base.params),
+                               rx._config(trial_2, data, "2x", "none"), start)  # fmt: skip
+    days = sorted({b.day for bars in data.history.values() for b in bars})
+    decided = days[days.index(ends[1]) - 1]
+    assert (decided.month % 3, days[days.index(decided) + 1].month != decided.month) == (0, True)
+    strategy = registry.build(trial_2.strategy, trial_2.base.params)
+    assert {d.month % 3 for d in strategy.decision_days(days) if d >= start} == {0}
+
+
+def test_the_last_five_year_window_ends_on_the_last_day() -> None:
+    days = [
+        date(2010, 1, 1) + timedelta(days=k)
+        for k in range(2400)
+        if (date(2010, 1, 1) + timedelta(days=k)).weekday() < 5
+    ]
+    r = criteria.Run(
+        "base", "base", "2x", "none", {}, days, [1000.0 + k + (k % 2) * 3 for k in range(len(days))]
+    )
+    assert rx.five_year_windows(r)[-1].end == days[-1]
+
+
+@pytest.mark.usefixtures("quiet")
+def test_a_replay_of_trial_2_after_a_trial_1_rerun_counts_what_trial_2_counted(
+    export: Path, tmp_path: Path
+) -> None:
+    one, two = experiment_file(tmp_path, TRIAL_1), experiment_file(tmp_path, TRIAL_2)
+    assert run_main(one, export, tmp_path) == 0
+    assert run_main(two, export, tmp_path) == 0
+    first = (tmp_path / "report.md").read_text()
+    assert run_main(one, export, tmp_path, "--rerun-reason", "a fix") == 0
+    assert run_main(two, export, tmp_path, "--replay") == 0
+    replayed = (tmp_path / "report.md").read_text()
+    assert replayed.replace(f"\n{rx.REPLAY_NOTE}\n", "", 1).replace("\n\n\n", "\n\n", 1) == first
+
+
 @pytest.mark.usefixtures("quiet")
 def test_trial_2_is_refused_when_trial_1s_runs_are_not_all_logged(export: Path, tmp_path: Path) -> None:
     folder = tmp_path / "experiments"

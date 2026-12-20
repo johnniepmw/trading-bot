@@ -15,7 +15,7 @@ import tomllib
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from research import catalogue, criteria
@@ -195,6 +195,7 @@ def load(path: Path, cat: catalogue.Catalogue | None = None) -> Experiment:
         raise ExperimentError(f"{path}: missing or malformed field ({error!r})") from None
     if experiment.evaluation_start is None and experiment.evaluation_closes is None:
         raise ExperimentError(f"{path}: evaluation_start is a date or {{ closes = N }}")
+    _check_start_and_spec(path, experiment)
     _check_names(path, experiment, cat)
     if catalogue.HOLDOUT in experiment.pools:
         raise ExperimentError(f"{path}: the hold-out is read only by the one-look flag, never as a pool")
@@ -284,6 +285,16 @@ def _check_counts_and_funds(path: Path, e: Experiment, cat: catalogue.Catalogue)
         )
 
 
+def _check_start_and_spec(path: Path, experiment: Experiment) -> None:
+    if experiment.evaluation_min_funds is not None and experiment.evaluation_min_funds < 1:
+        raise ExperimentError(
+            f"{path}: evaluation_start.min_funds is at least 1 (leave it out for every fund)"
+        )
+    spec = PurePosixPath(experiment.spec)
+    if spec.parts[:2] != ("docs", "strategies") or ".." in spec.parts or spec.suffix != ".md":
+        raise ExperimentError(f"{path}: spec is a Markdown file under docs/strategies/")
+
+
 def _check_gate(path: Path, e: Experiment) -> None:
     """What the gate profile reads must be there: its claim, benchmarks and pools."""
     takes_claim = criteria.CLAIM in criteria.profile(e.gate, e.gate_costs)
@@ -302,6 +313,8 @@ def _check_gate(path: Path, e: Experiment) -> None:
             raise ExperimentError(f"{path}: claim {c['label']!r}: {error}") from None
         if "benchmark" in c and c["benchmark"] not in keys:
             raise ExperimentError(f"{path}: claim benchmark {c['benchmark']!r} is not defined")
+        if "pool" in c and c["pool"] not in e.pools:
+            raise ExperimentError(f"{path}: claim pool {c['pool']!r} isn't one of the experiment's pools")
     if e.gate in {"profit-first", "profit-first-intraday"}:
         _check_profit_first(path, e)
     if (e.gate == "profit-first-intraday") != (e.engine == "intraday"):

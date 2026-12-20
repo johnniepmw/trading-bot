@@ -12,7 +12,7 @@ import pytest
 
 from tradingbot.brokers.port import BrokerError, BrokerTimeoutError, NoQuoteError, OrderStatus
 from tradingbot.brokers.trading212.broker import Trading212Broker
-from tradingbot.brokers.trading212.client import Trading212Client
+from tradingbot.brokers.trading212.client import DEMO_BASE, Trading212Client
 from tradingbot.domain.approval import ApprovedOrder
 from tradingbot.domain.market import Instrument, Order, Side
 from tradingbot.domain.money import Currency
@@ -206,3 +206,17 @@ def test_a_crash_after_sending_is_found_however_late_the_next_run(tmp_path: Path
     (settled,) = ledger.settled()
     assert (settled.intent_id, settled.state) == (intent, IntentState.FILLED)
     ledger.close()
+
+
+def test_the_simulator_refuses_an_iglt_quantity_finer_than_its_step() -> None:
+    sim = Trading212Sim(Decimal(1000), {"IGLTl_EQ": Decimal(10)})
+    body = b'{"ticker": "IGLTl_EQ", "quantity": 1.234, "extendedHours": false}'
+    status, reply = sim("POST", f"{DEMO_BASE}/equity/orders/market", {"Authorization": "Basic x"}, body)
+    assert (status, b"quantity-precision-mismatch" in reply) == (400, True)
+
+
+def test_the_simulator_accepts_an_iglt_quantity_on_its_step() -> None:
+    sim = Trading212Sim(Decimal(1000), {"IGLTl_EQ": Decimal(10)})
+    body = b'{"ticker": "IGLTl_EQ", "quantity": 1.23, "extendedHours": false}'
+    status, _ = sim("POST", f"{DEMO_BASE}/equity/orders/market", {"Authorization": "Basic x"}, body)
+    assert status == 200
