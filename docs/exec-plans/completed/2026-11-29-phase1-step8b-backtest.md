@@ -1,6 +1,6 @@
 # Phase 1 step 8b: the backtest on real data, validation and the gate
 
-- **Status**: trials 1 and 2 run 2026-11-29: both NO-GO on the development data; hold-out closed; owner decision on what next
+- **Status**: done: trials 1 and 2 NO-GO (2026-11-29); the owner chose the experiment platform next (2026-12-04); closed 2026-12-20
 - **Branch / PR**: ccr-d0003009-0e03lt / runner PR, then results PR
 - **Risk class**: standard for `research/` and docs; high if the circuit-breaker levels change (`risk/**`)
 - **Started**: 2026-11-29
@@ -139,3 +139,4 @@ with a gate recommendation. The hold-out is opened only after the owner's go-ahe
   2026-11-29-development-trial2.md`; 28 rows in `research/trial-log.md`.
 
 ## Outcome
+Trials 1 and 2 were NO-GO on the development data (#90, #94), and the hold-out stays unread. The owner's decision on what next (2026-12-04) was "re-architect first, then run the specs": the [experiment platform](../active/2026-12-04-experiment-platform.md). Its runner replays both trials exactly, and the old `run_backtest.py` was deleted on 2026-12-19 (#124). No circuit-breaker level changed, because no strategy passed.

@@ -590,7 +590,7 @@ def test_an_accepted_order_that_ends_rejected_or_cancelled_alerts(
     assert any("CANCELLED" in m for m in errors(caplog))
 
 
-# --- monitoring step 1: the decision record (docs/exec-plans/active/2026-11-22-monitoring.md) ---
+# --- monitoring step 1: the decision record (docs/exec-plans/completed/2026-11-22-monitoring.md) ---
 def test_ac1_a_completed_run_is_recorded_with_its_version(broker: FakeBroker, ledger: Ledger) -> None:
     cycle(broker, ledger, version="abc123")
     [record] = ledger.runs()

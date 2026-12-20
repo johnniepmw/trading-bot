@@ -1,6 +1,6 @@
 # Template sync: agent-review config restore and audit-pass wording
 
-- **Status**: blocked (owner decision)
+- **Status**: shipped (#5, merged 2026-11-21; closed late, 2026-12-20)
 - **Branch / PR**: `chore/template-sync-agent-review` / see PR
 - **Risk class**: high (`.github/**`, `.claude/**` rules)
 - **Started**: 2026-11-21
@@ -55,4 +55,4 @@ trading-bot-specific line.
   widened by this PR.
 
 ## Outcome
-<filled on merge>
+Shipped in #5 on 2026-11-21: `agent-review.yml`'s header explains the config restore and why hooks are off, with one `--settings` line. `docs/security.md` and the two rule files were updated. The plan stayed in `active/` by mistake after the merge.

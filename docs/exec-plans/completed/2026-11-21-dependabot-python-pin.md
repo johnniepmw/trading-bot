@@ -1,6 +1,6 @@
 # Dependabot: no automated Python minor or major bumps
 
-- **Status**: blocked (owner decision)
+- **Status**: shipped (#4, merged 2026-11-21; the plan was closed late, by the 2026-12-20 garden follow-up)
 - **Branch / PR**: `ci/dependabot-ignore-python-minor-major` / see PR
 - **Risk class**: high (`.github/**`)
 - **Started**: 2026-11-21
@@ -41,4 +41,4 @@ closed PR #2, 3.13 → 3.15), while still taking patch and digest updates.
 - 2026-11-21 review: security-reviewer pass, 0 blocking; took its wording note (digest updates carry patch fixes) and added an end-of-life tech-debt line
 
 ## Outcome
-<filled on merge>
+Shipped in #4 on 2026-11-21: `.github/dependabot.yml` ignores semver-major and -minor `python` base-image bumps and still takes digest updates. The plan stayed in `active/` by mistake after the merge.

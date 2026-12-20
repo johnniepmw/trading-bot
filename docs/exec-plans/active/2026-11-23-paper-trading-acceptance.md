@@ -1,6 +1,6 @@
 # Paper-trading acceptance test plan
 
-- **Status**: active (runs once Phase 2 step 4 lands; owner asked for it, 2026-11-23)
+- **Status**: active (2026-12-20): A1–A6, B1–B4, D6 passed; next D1 (kill switch on a month-end run, e.g. 4 Jan), the staging drills (D4, D5, E2, E4, E6) and the owner-run tests (D2, D3, D7, E1, E3, E5, E7); Stage C waits for the mark adjustment (before live)
 - **Risk class**: standard (a plan; the steps run against the Trading 212 demo account only)
 - **Started**: 2026-11-23
 
