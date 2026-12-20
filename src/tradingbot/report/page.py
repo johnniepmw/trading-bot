@@ -1,4 +1,4 @@
-"""The dashboard's pages (dashboard slice 1; docs/exec-plans/active/2026-11-23-dashboard.md).
+"""The dashboard's pages (dashboard slice 1; docs/exec-plans/completed/2026-11-23-dashboard.md).
 
 Server-rendered HTML with inline CSS and no scripts, readable on a 390 px phone. Pure:
 built from the glance lines and run rows the app reads from the ledger. Everything that

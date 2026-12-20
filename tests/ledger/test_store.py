@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -149,6 +150,25 @@ def test_an_empty_or_truncated_file_is_not_a_ledger(tmp_path: Path) -> None:
     empty.write_bytes(b"")
     with pytest.raises(LedgerError, match="not a ledger"):
         Ledger.open(empty)
+
+
+def test_a_file_that_isnt_sqlite_is_refused_and_its_connection_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    corrupt = tmp_path / "corrupt.sqlite"
+    corrupt.write_bytes(b"not sqlite at all, but long enough to have a header" * 4)
+    opened: list[sqlite3.Connection] = []
+    connect = sqlite3.connect
+
+    def spy(*args: Any, **kwargs: Any) -> sqlite3.Connection:  # Any: sqlite3.connect's own signature
+        opened.append(connect(*args, **kwargs))
+        return opened[-1]
+
+    monkeypatch.setattr(sqlite3, "connect", spy)
+    with pytest.raises(sqlite3.DatabaseError):
+        Ledger.open(corrupt)
+    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+        opened[0].execute("SELECT 1")
 
 
 def test_a_mark_in_pence_is_refused_even_when_lower(ledger: Ledger) -> None:

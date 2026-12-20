@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS marks (
 """
 
 
-# Monitoring's decision record (docs/exec-plans/active/2026-11-22-monitoring.md, step 1).
+# Monitoring's decision record (docs/exec-plans/completed/2026-11-22-monitoring.md, step 1).
 # Expand only: created on `open` too, so a ledger from before gains them; rows never change
 # except a run's end, outcome and reason, and a snapshot's `equity_checked` flag.
 _RECORD_SCHEMA = """
@@ -261,13 +261,16 @@ class Ledger:
             raise LedgerError(f"ledger file missing: {path}")
         # mode=rw: SQLite must not create the file if it vanishes between the check and here
         conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=rw", uri=True, isolation_level=None)
-        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-        if (
-            not {"intents", "marks", "daily_equity", "signal_closes", "acted_signals"} <= tables
-        ):  # e.g. an empty or truncated download
+        try:  # a corrupt file raises here: close what was opened before passing it on
+            tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            if (
+                not {"intents", "marks", "daily_equity", "signal_closes", "acted_signals"} <= tables
+            ):  # e.g. an empty or truncated download
+                raise LedgerError(f"not a ledger (missing tables): {path}")
+            conn.executescript(_RECORD_SCHEMA)
+        except BaseException:
             conn.close()
-            raise LedgerError(f"not a ledger (missing tables): {path}")
-        conn.executescript(_RECORD_SCHEMA)
+            raise
         return cls(conn)
 
     @classmethod
@@ -276,8 +279,12 @@ class Ledger:
         if path.exists():
             raise LedgerError(f"ledger already exists: {path}")
         conn = sqlite3.connect(path, isolation_level=None)  # autocommit: each write is durable at once
-        conn.executescript(_SCHEMA)
-        conn.executescript(_RECORD_SCHEMA)
+        try:
+            conn.executescript(_SCHEMA)
+            conn.executescript(_RECORD_SCHEMA)
+        except BaseException:
+            conn.close()
+            raise
         return cls(conn)
 
     def close(self) -> None:
