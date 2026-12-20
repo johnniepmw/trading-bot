@@ -55,7 +55,10 @@ class FxExport:
 
 
 def _utc(stamp: str) -> datetime:
-    moment = datetime.fromisoformat(stamp)
+    try:
+        moment = datetime.fromisoformat(stamp)
+    except ValueError as error:
+        raise IntradayDataError(f"{stamp!r} is not a timestamp") from error
     if moment.utcoffset() != timedelta(0):
         raise IntradayDataError(f"{stamp} is not a UTC timestamp")
     if moment.second or moment.microsecond:
@@ -84,7 +87,10 @@ def reduce(rows: Iterable[Sequence[str]], hold_out_start: date, manifest_sha256:
         moment = _utc(stamp)
         if moment.date() >= hold_out_start:
             raise IntradayDataError(f"a minute on or after the hold-out start ({stamp})")
-        bid_open, bid_close, ask_open, ask_close = float(row[1]), float(row[4]), float(row[5]), float(row[8])
+        try:
+            bid_open, bid_close, ask_open, ask_close = (float(row[k]) for k in (1, 4, 5, 8))
+        except ValueError as error:
+            raise IntradayDataError(f"minute {stamp} has a price that isn't a number") from error
         count += 1
         crossed += bid_close > ask_close
         first = first or moment

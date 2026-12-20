@@ -14,6 +14,7 @@ from tests.research.intraday.fx_export import SPREAD, row, utc, write_fx_export
 
 HOLD_OUT = date(2023, 1, 1)
 MONDAY_WINTER, MONDAY_SUMMER = date(2020, 1, 6), date(2020, 7, 6)
+GOOD = row(utc(MONDAY_WINTER, 2), 1.1, 1.1)
 
 
 def ny(day: date, hour: int) -> datetime:
@@ -31,7 +32,8 @@ def test_a_boundary_is_the_mid_of_the_open_of_the_minute_starting_at_it() -> Non
         (7, date(2020, 1, 6)),  # both on winter time: New York is UTC-5
         (6, date(2020, 3, 10)),  # US on summer time, UK not yet: New York is UTC-4
         (6, date(2020, 7, 6)),  # both on summer time
-        (7, date(2020, 11, 2)),  # US back on winter time, a week after the UK
+        (6, date(2020, 10, 27)),  # UK back on winter time, US not yet: New York is UTC-4
+        (7, date(2020, 11, 2)),  # both on winter time again
     ],
 )
 def test_the_02_00_boundary_stays_on_new_yorks_clock_through_daylight_saving(
@@ -71,6 +73,11 @@ def test_it_counts_minutes_crossed_quotes_and_the_new_york_dates() -> None:
         ([["2020-01-06T07:00:30Z", *row(utc(MONDAY_WINTER, 2), 1.1, 1.1)[1:]]], "on the minute"),
         ([["2020-01-06T07:00:00+01:00", *row(utc(MONDAY_WINTER, 2), 1.1, 1.1)[1:]]], "not a UTC"),
         ([row(utc(MONDAY_WINTER, 2), 1.1, 1.1)[:5]], "fields"),
+        ([["2020-01-06 7am", *row(utc(MONDAY_WINTER, 2), 1.1, 1.1)[1:]]], "not a timestamp"),
+        (
+            [[*row(utc(MONDAY_WINTER, 2), 1.1, 1.1)[:4], "n/a", *row(utc(MONDAY_WINTER, 2), 1.1, 1.1)[5:]]],
+            "number",
+        ),
         ([], "no minutes"),
     ],
 )

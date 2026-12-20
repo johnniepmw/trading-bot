@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import date, datetime, time
 
 import pytest
@@ -103,10 +104,18 @@ def test_data_starting_after_the_window_is_refused() -> None:
         run(export(ONE_DAY), start=date(2020, 1, 2))
 
 
-def test_the_position_reads_only_whether_the_entry_has_a_quote() -> None:
-    assert tod.same_positions_when_poisoned(export(ONE_DAY), BASE, MONDAY)
+def test_the_entry_reads_only_its_own_minute() -> None:
     short, long = tod.legs(BASE)
-    assert (tod.position(ONE_DAY, MONDAY, short), tod.position({}, MONDAY, long)) == (-1, 0)
+    assert (tod.entry(ONE_DAY, MONDAY, short), tod.entry({}, MONDAY, long)) == ((-1, 1.10), None)
+    assert tod.same_positions_when_poisoned(export(ONE_DAY), BASE, MONDAY)
+
+
+def test_the_lookahead_check_catches_a_fill_taken_from_a_later_minute() -> None:
+    def peeking(quotes: Mapping[datetime, float], day: date, leg: tod.Leg) -> tuple[int, float] | None:
+        later = quotes.get(datetime.combine(day, leg.end))
+        return None if later is None else (leg.side, later)
+
+    assert not tod.same_positions_when_poisoned(export(ONE_DAY), BASE, MONDAY, decide=peeking)
 
 
 def test_poisoned_quotes_scale_from_the_cut_on() -> None:

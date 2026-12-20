@@ -220,6 +220,28 @@ def test_the_later_neighbour_closes_friday_at_the_last_quote_before_17_00(
     assert time_of_day.same_positions_when_poisoned(data.fx, time_of_day.TimeOfDayParams(), date(2020, 3, 2))
 
 
+def test_the_claims_legs_are_the_base_runs_at_the_gate_costs_and_base_cash(
+    exports: tuple[Path, Path], tmp_path: Path
+) -> None:
+    research, minutes = exports
+    e, cat = exp.load(synthetic(tmp_path)), catalogue.load()
+    data = rx.load_data(research, e, cat, minutes)
+    _, base = rx.run_fx(e, data, date(2020, 3, 2), e.base, "2x", "bankrate-0.25")
+    _, cheaper = rx.run_fx(e, data, date(2020, 3, 2), e.base, "1x", "bankrate-0.25")
+    assert rx.evaluate(e, data, cat).evaluation.legs == base.legs != cheaper.legs
+
+
+def test_spec_d_pinned_to_its_research_export_alone_is_refused(
+    exports: tuple[Path, Path], tmp_path: Path
+) -> None:
+    research, minutes = exports
+    path = synthetic(tmp_path)
+    path.write_text(path.read_text() + '\n[pins]\nmanifest_sha256 = "abc"\n')
+    e = exp.load(path)
+    with pytest.raises(rx.RunError, match="pin both"):
+        rx.check_pins(e, rx.load_data(research, e, catalogue.load(), minutes))
+
+
 def test_another_minute_export_than_the_pinned_one_is_refused(
     exports: tuple[Path, Path], tmp_path: Path
 ) -> None:
@@ -231,7 +253,7 @@ def test_another_minute_export_than_the_pinned_one_is_refused(
         rx.check_pins(e, rx.load_data(research, e, catalogue.load(), minutes))
 
 
-def test_a_spy_layout_export_is_refused_for_spec_d(exports: tuple[Path, Path], tmp_path: Path) -> None:
+def test_spec_d_reads_its_minutes_with_the_fx_loader(exports: tuple[Path, Path], tmp_path: Path) -> None:
     research, _ = exports
     spy = write_fx_export(tmp_path / "spy", [])
     with pytest.raises(rx.RunError, match="eurusd"):

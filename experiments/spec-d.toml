@@ -33,7 +33,10 @@ London days). Claim readings: each leg's return is its own trades' compounded re
 costs with no interest, so cash interest can't make a leg positive; the 2018-2022 check is the
 base configuration's return at 1x costs with cash earning 0%, the effect alone. The gate is
 ADR-0022's without its untouched-period row, which is for daily specs' pre-2014 history
-(profit-first-intraday); the lookahead row scales every price from each leg's entry on.
+(profit-first-intraday); the schedule reads no price to decide, so the lookahead row checks that
+each leg's side and entry fill are unchanged when every price after its entry minute is scaled.
+Sharpe is annualised with the platform's 252 days although the curve has a return on every
+weekday (about 261 a year, holidays flat): conservative, about 1.7% below a 261-day figure.
 """
 
 [deflated_sharpe]   # every earlier experiment's logged runs; N per the spec's gate interpretation 5

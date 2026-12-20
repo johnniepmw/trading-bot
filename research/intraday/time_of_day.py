@@ -79,10 +79,11 @@ def legs(p: TimeOfDayParams) -> tuple[Leg, Leg]:
     return Leg(SHORT_LEG, -1, p.short_from, p.long_from), Leg(LONG_LEG, 1, p.long_from, p.flat_from)
 
 
-def position(quotes: Mapping[datetime, float], day: date, leg: Leg) -> int:
-    """The leg's side, or 0 when its first minute has no quote. Only the quote at the entry is
-    read, and only whether it is there."""
-    return leg.side if datetime.combine(day, leg.start) in quotes else 0
+def entry(quotes: Mapping[datetime, float], day: date, leg: Leg) -> tuple[int, float] | None:
+    """The leg's side and entry fill, or None when its first minute has no quote. Only the quote
+    at the entry is read."""
+    fill = quotes.get(datetime.combine(day, leg.start))
+    return None if fill is None else (leg.side, fill)
 
 
 def weekdays(first: date, last: date) -> Iterator[date]:
@@ -131,11 +132,11 @@ def simulate(  # noqa: PLR0913 - one run's inputs
     for day in weekdays(start, fx.last_day):
         value = equity[-1] * (1 + rate.on(days[-1]) * (day - days[-1]).days / 365)
         for leg in legs(p):
-            side = position(fx.opens, day, leg)
-            if not side:
+            opened = entry(fx.opens, day, leg)
+            if opened is None:
                 outcomes[f"{leg.name}: skipped, no quote at {leg.start:%H:%M}"] += 1
                 continue
-            entry, end = fx.opens[datetime.combine(day, leg.start)], datetime.combine(day, leg.end)
+            (side, price), end = opened, datetime.combine(day, leg.end)
             exit_ = fx.opens.get(end)
             if exit_ is None:
                 exit_ = fx.before.get(end)
@@ -145,7 +146,7 @@ def simulate(  # noqa: PLR0913 - one run's inputs
                 outcomes[f"{leg.name}: closed at the last quote before {leg.end:%H:%M}"] += 1
             else:
                 outcomes[f"{leg.name}: traded"] += 1
-            move, spread = exit_ / entry - 1, cost / entry
+            move, spread = exit_ / price - 1, cost / price
             traded += value * (2 + move)
             paid += value * spread
             growth[leg.name] *= 1 + side * move - spread
@@ -172,14 +173,17 @@ class _Scaled(Mapping[datetime, float]):
         return len(self._quotes)
 
 
-def same_positions_when_poisoned(fx: FxExport, p: TimeOfDayParams, start: date) -> bool:
-    """Lookahead check on real data: each window leg's position is the same when every price
-    from its entry on is scaled up or down."""
+def same_positions_when_poisoned(
+    fx: FxExport, p: TimeOfDayParams, start: date, decide: Callable[..., tuple[int, float] | None] = entry
+) -> bool:
+    """Lookahead check on real data: each window leg's side and entry fill are the same when every
+    price after its entry minute is scaled up or down. (The schedule reads no price to decide, so
+    this guards the fill: a later minute's price can't stand in for the entry's.)"""
     for day in weekdays(start, fx.last_day):
         for leg in legs(p):
-            expected = position(fx.opens, day, leg)
-            cut = datetime.combine(day, leg.start)
+            expected = decide(fx.opens, day, leg)
+            cut = datetime.combine(day, leg.start) + timedelta(minutes=1)
             for factor in (0.5, 2.0):
-                if position(_Scaled(fx.opens, cut, factor), day, leg) != expected:
+                if decide(_Scaled(fx.opens, cut, factor), day, leg) != expected:
                     return False
     return True

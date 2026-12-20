@@ -356,8 +356,9 @@ def profile(name: str, gate_costs: str) -> list[tuple[str, dict[str, Any]] | str
             look = (
                 "lookahead",
                 {
-                    "label": "Lookahead: every position is the same with the session's bars from the "
-                    "signal time on, and its close, scaled up or down",
+                    "label": "Lookahead: every position is the same with the prices after its "
+                    "decision scaled up or down (Spec C: the bars from the signal time on and the "
+                    "close; Spec D: every price after each leg's entry minute, entry fills too)",
                     "same": "same positions",
                 },
             )

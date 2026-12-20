@@ -197,6 +197,8 @@ def load_data(folder: Path, e: exp.Experiment, cat: catalogue.Catalogue, minutes
 def check_pins(e: exp.Experiment, data: Data) -> None:
     """An experiment with pinned inputs runs only on exactly those."""
     pins = e.pins
+    if e.engine == "intraday" and "manifest_sha256" in pins and "minutes_manifest_sha256" not in pins:
+        raise RunError(f"{e.id} pins its research export but not its minute export: pin both before the run")
     if "manifest_sha256" in pins and data.manifest_sha256 != pins["manifest_sha256"]:
         raise RunError(f"{e.id} is pinned to another export (manifest {data.manifest_sha256[:12]})")
     funds = [i.ticker for i in data.history]

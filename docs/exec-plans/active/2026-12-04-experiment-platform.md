@@ -331,3 +331,9 @@ ceilings beyond what an accepted ADR-0023 adds; ML; running two strategies live 
   551d37a; prior 31 configurations and 164 runs; N 34). Tests on synthetic exports, including
   the US/UK clock-mismatch weeks and the 08:00 reversal (AC9). Next: pin the owner's OANDA
   manifest and run Spec D once.
+  Review (pass) applied: the lookahead check now guards each leg's entry fill (a test shows it
+  catches a fill from a later minute); an intraday file pinning its research export but not its
+  minute export is refused, so Spec D can't run before the OANDA pin; the 252-day Sharpe
+  convention is recorded in spec-d.toml's conditions. Decided: when the export arrives, pin
+  `return_days` with its manifest (catches a window short of 2022-12-30); per-leg Sharpe is not
+  added to the report: each leg's own return is in the claim row.
