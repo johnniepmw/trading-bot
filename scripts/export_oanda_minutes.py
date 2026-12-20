@@ -348,6 +348,7 @@ class Progress:
     from_cache: int = 0  # this month
     downloaded: int = 0  # this month
     downloaded_all: int = 0
+    first_download: float | None = None  # the rate is timed from here: reading the cache is quicker
 
     def start(self, first: date, last: date, cache: Path) -> None:
         self.started = self.clock()
@@ -359,6 +360,8 @@ class Progress:
         )
 
     def day(self, *, cached: bool) -> None:
+        if not cached and self.first_download is None:
+            self.first_download = self.clock()
         self.done += 1
         self.from_cache += cached
         self.downloaded += not cached
@@ -367,7 +370,9 @@ class Progress:
         self.downloaded_all += self.downloaded
         elapsed = self.clock() - self.started
         left = self.total - self.cached - self.downloaded_all  # downloads still to come
-        rate = elapsed / self.downloaded_all if self.downloaded_all else ESTIMATED_SECONDS_A_DAY
+        rate = ESTIMATED_SECONDS_A_DAY
+        if self.first_download is not None and self.downloaded_all:
+            rate = (self.clock() - self.first_download) / self.downloaded_all
         _say(
             f"  {month:%Y-%m}: {self.done} of {self.total} days ({self.done * 100 // self.total}%); "
             f"this month {self.from_cache} from the cache, {self.downloaded} downloaded; "
@@ -404,6 +409,8 @@ def export(  # noqa: PLR0913 - the export's inputs
         tally = Tally()
         files: dict[str, Any] = {}
         days = [FROM + timedelta(days=i) for i in range((today - FROM).days)]
+        if not days:
+            raise ExportError(f"nothing to export before {today}")
         progress = Progress(len(days), sum(cache_path(cache, d).exists() for d in days), clock)
         progress.start(days[0], days[-1], cache)
         for year in range(FROM.year, today.year + 1):  # one file a year, streamed: bounded memory

@@ -27,6 +27,7 @@ so this is not a new trial.
 | O7 | Crossed quotes over 0.1% of minutes, weekdays without minutes over 2% (which catches history starting after 2008), or no minutes at all refuse unless `--accept-problems`, which the manifest records | `test_crossed_quotes_refuse_the_export`, `test_too_many_empty_weekdays_refuse_the_export`, `test_an_override_writes_and_records_the_problems` |
 | O8 | `--check` makes two requests: a Thursday's minute count and the first minute on or after 2008-01-01, so the owner sees whether OANDA's history covers the development window | `test_check_mode_shows_a_days_minutes_and_where_history_starts` |
 | O9 | Spec D's data row names OANDA and its fills row no longer names a source; the runbook's section 3 covers the account, token and export | docs diff |
+| O10 | Progress (owner, 2026-12-20): a first line with the days to read and how many the cache already holds, then a line a month (the last partial one included) with days done, from the cache or downloaded, time so far and time left from the run's own download rate, timed from its first download | `test_a_fresh_run_says_how_much_it_will_download`, `test_each_month_shows_days_done_cache_use_and_time`, `test_a_resumed_run_shows_the_days_it_already_has`, `test_the_time_left_comes_from_the_runs_own_download_rate`, `test_a_resumed_runs_time_left_ignores_the_time_spent_reading_the_cache` |
 
 ## Non-goals
 - The intraday harness (parent step 6) and reading the export.

@@ -394,13 +394,12 @@ def test_a_resumed_run_fetches_only_the_unsettled_days(tmp_path: Path) -> None:
 
 # --- progress ------------------------------------------------------------------------------------
 class Clock:
-    """Ten seconds pass at every reading."""
+    """Time moves only when a test sets it."""
 
     def __init__(self) -> None:
         self.now = 0.0
 
     def __call__(self) -> float:
-        self.now += 10.0
         return self.now
 
 
@@ -446,11 +445,39 @@ def test_a_resumed_run_shows_the_days_it_already_has(
 
 
 def test_the_time_left_comes_from_the_runs_own_download_rate(capsys: pytest.CaptureFixture[str]) -> None:
-    progress = ex.Progress(total=100, cached=0, clock=Clock())  # started at 0; the month line reads 10 s
-    for _ in range(10):
+    clock = Clock()
+    progress = ex.Progress(total=100, cached=0, clock=clock)
+    progress.start(date(2008, 1, 1), date(2008, 4, 9), Path("cache"))
+    progress.day(cached=False)
+    clock.now = 20.0
+    for _ in range(19):
         progress.day(cached=False)
-    progress.month(date(2008, 1, 31))  # 10 downloads in 10 s: the other 90 take about 90 s
-    assert capsys.readouterr().err.endswith("0m so far, about 2m left\n")
+    progress.month(date(2008, 1, 31))  # 20 downloads in 20 s: the 80 left take 80 s
+    assert capsys.readouterr().err.endswith("0m so far, about 1m left\n")
+
+
+def test_a_resumed_runs_time_left_ignores_the_time_spent_reading_the_cache(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    clock = Clock()
+    progress = ex.Progress(total=1_000, cached=900, clock=clock)
+    progress.start(date(2008, 1, 1), date(2010, 9, 26), Path("cache"))
+    for _ in range(900):
+        progress.day(cached=True)
+    clock.now = 7_200.0  # two hours reading the cache: no part of the download rate
+    progress.day(cached=False)
+    clock.now = 7_240.0
+    for _ in range(9):
+        progress.day(cached=False)
+    progress.month(
+        date(2010, 9, 26)
+    )  # 10 downloads in 40 s: the 90 left take 6 min (2h 20m if timed from the start)
+    assert capsys.readouterr().err.endswith("2h 01m so far, about 6m left\n")
+
+
+def test_nothing_to_export_is_a_clean_refusal(tmp_path: Path) -> None:
+    with pytest.raises(ex.ExportError, match="nothing to export"):
+        ex.export(tmp_path / "eurusd", tmp_path / "cache", HEADERS, FakeOanda(), ex.FROM, sleep=no_sleep)
 
 
 @pytest.mark.parametrize(("seconds", "text"), [(0, "0m"), (89, "1m"), (3_600, "1h 00m"), (5_430, "1h 30m")])
