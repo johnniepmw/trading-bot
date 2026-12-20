@@ -112,14 +112,15 @@ def test_drill_e2_an_order_timing_out_after_acceptance_is_matched_next_run_and_n
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     assert job_at(tmp_path, SETUP_DAY).setup("1000") == EXIT_OK
-    with_broker(monkeypatch, lambda b: setattr(b, "timeout_after_accepting_next", True))
-    with caplog.at_level(logging.WARNING):
-        assert job_at(tmp_path, RUN_DAY).run() == EXIT_STOPPED
+    with monkeypatch.context() as faulty:  # the fault for this run only (the ledger tracking stays)
+        with_broker(faulty, lambda b: setattr(b, "timeout_after_accepting_next", True))
+        with caplog.at_level(logging.WARNING):
+            assert job_at(tmp_path, RUN_DAY).run() == EXIT_STOPPED
     assert "cycle_stopped" in alerts(caplog)
+    assert "outcome unknown" in caplog.text
     [accepted] = fake_orders(tmp_path)  # the broker has it; the run stopped there
     with ledger_of(tmp_path) as ledger:
         assert [i.state for i in ledger.open_intents()] == [IntentState.UNKNOWN]
-    monkeypatch.undo()
     assert job_at(tmp_path, RUN_DAY).run() == EXIT_OK
     tickers = [o["ticker"] for o in fake_orders(tmp_path)]
     assert len(tickers) == len(set(tickers)) > 1  # the rest sent, nothing twice
@@ -134,42 +135,65 @@ def test_drill_e4_a_held_funds_broker_price_3_percent_off_stops_the_month_end(
 ) -> None:
     before = len(fake_orders(traded))
 
-    def off(broker: FakeBroker) -> None:  # the broker's prices, its valuations with them
-        broker.quotes = {i: Money(q.amount * Decimal("1.03"), q.currency) for i, q in broker.quotes.items()}
+    def off(broker: FakeBroker) -> None:  # held funds only (Trading 212 prices only those), valued with them
+        held = {p.instrument for p in broker.positions()}
+        broker.quotes = {
+            i: Money(q.amount * Decimal("1.03"), q.currency) if i in held else q
+            for i, q in broker.quotes.items()
+        }
+        held_tickers.update(i.ticker for i in held)
+
+    held_tickers: set[str] = set()
 
     with_broker(monkeypatch, off)
     with caplog.at_level(logging.WARNING):
         assert job_at(traded, FEBRUARY).run() == EXIT_STOPPED
     assert "cycle_stopped" in alerts(caplog)
-    assert "price cross-check failed" in caplog.text
+    [failed] = [r.getMessage() for r in caplog.records if "price cross-check failed" in r.getMessage()]
+    assert failed.split("price cross-check failed for ")[1].split(":")[0] in held_tickers
     assert len(fake_orders(traded)) == before
 
 
 # --- E6: drawdown alerts and the halved cap -----------------------------------------------
 def test_drill_e6_equity_falling_through_5_and_10_percent_alerts_once_per_level_and_halves_the_cap(
-    traded: Path, caplog: pytest.LogCaptureFixture
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    cut_cash(traded, Decimal("0.06"), RUN_DAY)
+    day = {d: datetime(2026, 11, d, 7, 15, tzinfo=UTC) for d in (19, 20, 23, 24, 25, 30)}
+    assert job_at(tmp_path, day[19]).setup("1000") == EXIT_OK
+    # the first run skips October's month end once (its closes were never verified: as prod's A6)
+    assert job_at(tmp_path, day[20]).run() == EXIT_STOPPED
+    assert job_at(tmp_path, day[23]).run() == EXIT_OK  # all cash: equity at the mark
+    cut_cash(tmp_path, Decimal("0.06"), day[23])
+    caplog.clear()
     with caplog.at_level(logging.WARNING):
-        assert job_at(traded, NEXT_DAY).run() == EXIT_OK
+        assert job_at(tmp_path, day[24]).run() == EXIT_OK
     assert "drawdown crossed 5%" in caplog.text
     assert alerts(caplog).count("drawdown") == 1
+    cut_cash(tmp_path, Decimal("0.06"), day[24])
     caplog.clear()
     with caplog.at_level(logging.WARNING):
-        assert job_at(traded, NEXT_DAY + timedelta(days=1)).run() == EXIT_OK
-    assert alerts(caplog).count("drawdown") == 0  # the 5% level isn't alerted again
-    cut_cash(traded, Decimal("0.06"), NEXT_DAY + timedelta(days=1))
-    caplog.clear()
-    with caplog.at_level(logging.WARNING):
-        assert job_at(traded, NEXT_DAY + timedelta(days=2)).run() == EXIT_OK
+        assert job_at(tmp_path, day[25]).run() == EXIT_OK
     assert "drawdown crossed 10%" in caplog.text
+    assert "drawdown crossed 5%" not in caplog.text  # each level alerts once
     assert alerts(caplog).count("drawdown") == 1
-    assert job_at(traded, FEBRUARY).run() == EXIT_OK  # a month end runs past 10% (the cap halves:
-    # tests/risk/test_review.py::test_past_the_first_drawdown_tier_the_cap_halves; this synthetic
-    # month end only sells, so it buys nothing for the halved cap to bind)
-    days = [RUN_DAY, NEXT_DAY, NEXT_DAY + timedelta(days=1), NEXT_DAY + timedelta(days=2)]
-    with ledger_of(traded) as ledger:
-        peak = max(e.amount for d in days if (e := ledger.equity_on(d.date())) is not None)
-        february = ledger.equity_on(FEBRUARY.date())
-    assert february is not None
-    assert february.amount < Decimal("0.90") * peak
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        assert job_at(tmp_path, day[30]).run() == EXIT_OK  # the day-start equity for the month end
+    assert alerts(caplog).count("drawdown") == 0
+    assert job_at(tmp_path, RUN_DAY).run() == EXIT_OK  # November's month end, 11.6% down
+    with ledger_of(tmp_path) as ledger:
+        mark, equity = ledger.high_water_mark(), ledger.equity_on(RUN_DAY.date())
+        month_end = max(ledger.runs(), key=lambda r: r.started_at)
+        buys = [
+            d for d in ledger.decisions(month_end.run_id) if d.side.value == "BUY" and d.approved_quantity
+        ]
+    assert mark is not None
+    assert equity is not None
+    assert equity.amount < Decimal("0.90") * mark.amount
+    assert buys  # the month end buys from cash, its targets (14%) above the halved cap (12.5%)
+    assert all(d.reason.endswith("to the position cap") for d in buys)
+    assert all(
+        d.approved_quantity * d.quote.to_gbp().amount <= Decimal("0.125") * equity.amount
+        for d in buys
+        if d.approved_quantity is not None and d.quote is not None
+    )
