@@ -117,14 +117,23 @@ def _reject(order: Order, why: str) -> Decision:
 
 
 def _sell(run: _Run, order: Order) -> Decision:
-    """Sells are never blocked by limits. A full exit is exact; a partial one rounds down to the step."""
+    """Sells are never blocked by limits. Both a full exit and a partial sell round down to the
+    quantity step, because the broker refuses anything finer; a full exit off the step leaves the
+    remainder held (logged as a shrink). With no known step a sell goes through unrounded."""
     held = run.holding(order.instrument)
     if held <= 0:
         return _reject(order, "nothing to sell")
+    step = _valid_step(run.state.quantity_steps.get(order.instrument))
     if order.quantity >= held:
-        quantity, why = held, "to the holding"
+        quantity = held if step is None else _floor(held, step)
+        why = (
+            "to the holding"
+            if quantity == held
+            else ("to the holding, floored to the quantity step (the remainder stays held)")
+        )
+        if quantity <= 0:
+            return _reject(order, "the holding is below the quantity step")
     else:
-        step = _valid_step(run.state.quantity_steps.get(order.instrument))
         quantity = order.quantity if step is None else _floor(order.quantity, step)
         why = "to the quantity step"
         if quantity <= 0:

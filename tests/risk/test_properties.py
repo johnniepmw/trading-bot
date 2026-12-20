@@ -115,6 +115,7 @@ def test_a_sell_of_something_held_is_always_approved(
             continue
         step = STEPS[d.order.instrument]
         sellable = min(d.order.quantity, left[d.order.instrument])
-        if left[d.order.instrument] > 0 and (sellable == left[d.order.instrument] or sellable >= step):
-            assert d.approved is not None, d.reason  # liveness: sells are never blocked
+        if sellable >= step:  # less than one step can't be sent (the broker refuses it)
+            assert d.approved is not None, d.reason  # liveness: sells are never blocked by limits
+            assert d.approved.order.quantity % step == 0  # on the step, full exits included
             left[d.order.instrument] -= d.approved.order.quantity
