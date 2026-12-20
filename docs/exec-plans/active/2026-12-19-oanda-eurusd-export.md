@@ -4,7 +4,7 @@
 - **Parent**: [experiment platform plan](2026-12-04-experiment-platform.md), Order of work step 0
   (data) for Spec D
 - **Spec**: [docs/strategies/eurusd-time-of-day.md](../../strategies/eurusd-time-of-day.md) (data section amended)
-- **Branch / PR**: claude/blissful-einstein-qnfvsr
+- **Branch / PR**: claude/blissful-einstein-qnfvsr / #123; progress lines: claude/oanda-progress-1797769682
 - **Risk class**: high (`scripts/**`, `tests/scripts/**`)
 - **Started**: 2026-12-19
 
@@ -62,3 +62,10 @@ so this is not a new trial.
 - 2026-12-19: the owner's `--check` on the real API: token accepted; Thu 2020-01-02 has 1,269
   minutes (OANDA leaves out minutes without a tick); the first minute on or after 2008-01-01 is
   2008-01-01T09:54:00Z, so the history covers Spec D's development start (2008-01-02).
+- 2026-12-20: owner request: progress lines for the 90-minute run. The export prints how many
+  days the cache already holds, then a line a month (days done, from the cache or downloaded,
+  time so far, time left from the run's own rate); tests `test_a_fresh_run_says_*`,
+  `test_each_month_shows_*`, `test_a_resumed_run_shows_the_days_it_already_has`,
+  `test_the_time_left_comes_from_the_runs_own_download_rate`. A simulated full run, cut off
+  after 100 days and rerun, showed `resuming: 100 already in …` and April 2008 as 9 from the
+  cache, 21 downloaded.
