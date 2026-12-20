@@ -4,6 +4,7 @@ Things noticed but deliberately left out of scope. One line each, newest first.
 Format: `- YYYY-MM-DD <area>: <problem> — <impact> — <suggested fix>`
 
 
+- 2026-12-20 unit tests (garden follow-up): 27 `ResourceWarning: unclosed database` warnings with coverage on (e.g. `tests/app/test_daily_email.py`), serial or parallel: some tests leave a SQLite ledger connection open; close them in a fixture
 - 2026-12-13 plan paths in docstrings: `app/daily_email.py`, `app/dashboard.py`, `report/glance.py`, `report/page.py` and `report/weekly.py` cite `docs/exec-plans/active/` paths of plans now in `completed/` — left alone because `app/**` is high risk — fix the paths in the next PR that touches those files
 - 2026-11-21 agent-review (pre-existing, high): the required `agent-review` check is matched by name only, so a workflow on any branch with `checks: write` could create a passing `agent-review` check run on a PR head (the `risk-gate` status is now pinned to its own app; see docs/runbooks/risk-gate-app.md) — post the verdict through a dedicated app too and pin `integration_id` to it
 - 2026-11-21 kit escalate skill: says the owner comments `/approve-risk <first 7+ chars>`; risk-gate now needs the full 40-character SHA — change it upstream in the kit repo, then `make kit-sync`
