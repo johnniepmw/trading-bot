@@ -144,8 +144,12 @@ def test_results_appended_to_a_spec_frozen_without_any_leave_it_unchanged() -> N
     assert exp.spec_text(frozen + "\n## Results: dev\nNO-GO\n") == exp.spec_text(frozen)
 
 
-def test_a_spec_outside_docs_strategies_is_refused(tmp_path: Path) -> None:
-    path = edited(tmp_path, r'^spec = ".*"', 'spec = "docs/strategies/../../AGENTS.md"')
+@pytest.mark.parametrize(
+    "spec",
+    ["docs/strategies/../../AGENTS.md", "AGENTS.md", "docs/runbooks/deploys.md", "docs/strategies/x.txt"],
+)
+def test_a_spec_outside_docs_strategies_is_refused(tmp_path: Path, spec: str) -> None:
+    path = edited(tmp_path, r'^spec = ".*"', f'spec = "{spec}"')
     with pytest.raises(exp.ExperimentError, match="under docs/strategies/"):
         exp.load(path)
 

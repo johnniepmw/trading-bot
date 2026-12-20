@@ -213,3 +213,10 @@ def test_the_simulator_refuses_an_iglt_quantity_finer_than_its_step() -> None:
     body = b'{"ticker": "IGLTl_EQ", "quantity": 1.234, "extendedHours": false}'
     status, reply = sim("POST", f"{DEMO_BASE}/equity/orders/market", {"Authorization": "Basic x"}, body)
     assert (status, b"quantity-precision-mismatch" in reply) == (400, True)
+
+
+def test_the_simulator_accepts_an_iglt_quantity_on_its_step() -> None:
+    sim = Trading212Sim(Decimal(1000), {"IGLTl_EQ": Decimal(10)})
+    body = b'{"ticker": "IGLTl_EQ", "quantity": 1.23, "extendedHours": false}'
+    status, _ = sim("POST", f"{DEMO_BASE}/equity/orders/market", {"Authorization": "Basic x"}, body)
+    assert status == 200

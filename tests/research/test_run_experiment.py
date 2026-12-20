@@ -380,6 +380,8 @@ def test_trial_2s_lookahead_cut_follows_a_quarter_end(
     days = sorted({b.day for bars in data.history.values() for b in bars})
     decided = days[days.index(ends[1]) - 1]
     assert (decided.month % 3, days[days.index(decided) + 1].month != decided.month) == (0, True)
+    strategy = registry.build(trial_2.strategy, trial_2.base.params)
+    assert {d.month % 3 for d in strategy.decision_days(days) if d >= start} == {0}
 
 
 def test_the_last_five_year_window_ends_on_the_last_day() -> None:
