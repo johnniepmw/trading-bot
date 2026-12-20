@@ -34,7 +34,9 @@ read. The suite is the specification; treat it that way.
 6. **Deterministic by construction.** Inject the clock and randomness; no sleeps (wait for
    a condition with a timeout); no reliance on test order; no real network in unit or
    integration tests.
-7. **Fast feedback.** `make check-fast` under 60 seconds. The `garden` skill watches this.
+7. **Fast feedback.** `make check-fast` under 60 seconds. The `garden` skill watches this. Unit
+   tests run in parallel (`pytest -n auto`, pytest-xdist), so a test must not depend on another
+   test's files, environment or order; use `tmp_path` and `monkeypatch`.
 8. **Never weaken a test to make it pass.** Changing an assertion requires the reason in
    the commit message; deleting or skipping a test is a high-risk change.
 
