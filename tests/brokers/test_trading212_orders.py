@@ -12,7 +12,6 @@ import pytest
 
 from tradingbot.brokers.port import BrokerError, BrokerOrder, OrderStatus
 from tradingbot.brokers.trading212.orders import (
-    BROKER_TICKERS,
     Fill,
     Tickers,
     parse_fill,
@@ -24,7 +23,7 @@ from tradingbot.domain.money import Currency, Money
 
 VWRP = Instrument("VWRP", Currency.GBP)
 SGLN = Instrument("SGLN", Currency.GBX)
-TICKERS = Tickers(frozenset({VWRP, SGLN}))
+TICKERS = Tickers({VWRP: "VWRPl_EQ", SGLN: "SGLNl_EQ"})
 
 SELL_ITEM = json.loads(
     """{
@@ -154,14 +153,9 @@ def test_an_order_must_be_an_object() -> None:
         parse_order([1], TICKERS)
 
 
-def test_every_traded_fund_has_a_broker_ticker() -> None:
-    # bot.toml's universe; SSAC is the benchmark and never traded
-    assert set(BROKER_TICKERS) == {"VWRP", "VUKE", "EMIM", "IGLT", "VAGP", "INXG", "SGLN"}
-
-
-def test_a_fund_without_a_broker_ticker_is_refused_at_start() -> None:
-    with pytest.raises(BrokerError, match="SSAC"):
-        Tickers(frozenset({Instrument("SSAC", Currency.GBX)}))
+def test_two_funds_sharing_a_broker_ticker_are_refused_at_start() -> None:
+    with pytest.raises(BrokerError, match="share"):
+        Tickers({VWRP: "VWRPl_EQ", SGLN: "VWRPl_EQ"})
 
 
 def test_tickers_map_both_ways() -> None:

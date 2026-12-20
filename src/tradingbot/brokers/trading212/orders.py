@@ -17,18 +17,6 @@ from tradingbot.brokers.port import BrokerError, BrokerOrder, OrderStatus
 from tradingbot.domain.market import Instrument, Order, Side
 from tradingbot.domain.money import Currency, Money
 
-# Trading 212's tickers for our funds, checked in the owner's API check (2026-11-23): each
-# is the London listing; currencies match bot.toml. SSAC is the benchmark, never traded.
-BROKER_TICKERS: Mapping[str, str] = {
-    "VWRP": "VWRPl_EQ",
-    "VUKE": "VUKEl_EQ",
-    "EMIM": "EMIMl_EQ",
-    "IGLT": "IGLTl_EQ",
-    "VAGP": "VAGPl_EQ",
-    "INXG": "INXGl_EQ",
-    "SGLN": "SGLNl_EQ",
-}
-
 _WORKING = frozenset({"LOCAL", "UNCONFIRMED", "CONFIRMED", "NEW", "REPLACING", "REPLACED", "CANCELLING"})
 _FINISHED = {
     "FILLED": OrderStatus.FILLED,
@@ -38,13 +26,12 @@ _FINISHED = {
 
 
 class Tickers:
-    """Our instruments to Trading 212's tickers and back."""
+    """Our instruments to Trading 212's tickers (from `config/bot.toml`) and back."""
 
-    def __init__(self, universe: frozenset[Instrument]) -> None:
-        unknown = sorted(i.ticker for i in universe if i.ticker not in BROKER_TICKERS)
-        if unknown:
-            raise BrokerError(f"no Trading 212 ticker for {', '.join(unknown)}")
-        self._to_broker = {i: BROKER_TICKERS[i.ticker] for i in universe}
+    def __init__(self, tickers: Mapping[Instrument, str]) -> None:
+        if len(set(tickers.values())) != len(tickers):
+            raise BrokerError("two instruments share a Trading 212 ticker")
+        self._to_broker = dict(tickers)
         self._from_broker = {t: i for i, t in self._to_broker.items()}
 
     def broker(self, instrument: Instrument) -> str:

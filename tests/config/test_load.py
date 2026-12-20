@@ -33,11 +33,13 @@ holidays = ["2026-12-25", "2026-12-28"]
 ticker = "VWRP"
 currency = "GBP"
 quantity_step = "0.0001"
+broker_ticker = "VWRPl_EQ"
 
 [[instrument]]
 ticker = "SGLN"
 currency = "GBX"
 quantity_step = "0.001"
+broker_ticker = "SGLNl_EQ"
 """
 
 
@@ -52,6 +54,10 @@ def test_a_valid_file_loads_into_typed_values(tmp_path: Path) -> None:
     assert config.universe == {
         Instrument("VWRP", Currency.GBP): Decimal("0.0001"),
         Instrument("SGLN", Currency.GBX): Decimal("0.001"),
+    }
+    assert config.broker_tickers == {
+        Instrument("VWRP", Currency.GBP): "VWRPl_EQ",
+        Instrument("SGLN", Currency.GBX): "SGLNl_EQ",
     }
     assert config.limits.drawdown_stop == Decimal("0.20")
     assert config.schedule_time == time(7, 15)
@@ -88,6 +94,14 @@ def test_a_valid_file_loads_into_typed_values(tmp_path: Path) -> None:
         (('quantity_step = "0.001"', 'quantity_step = "Infinity"'), "quantity_step"),
         (('ticker = "SGLN"', 'ticker = "SG.LN"'), "letters"),
         (('holidays = ["2026-12-25", "2026-12-28"]', 'holidays = "2026-12-25"'), "list"),
+        (
+            ('broker_ticker = "SGLNl_EQ"', 'broker_ticker = "VWRPl_EQ"'),
+            "names another fund",
+        ),
+        (('broker_ticker = "SGLNl_EQ"', 'broker_ticker = "SGLN"'), "broker_ticker must look like"),
+        (('broker_ticker = "SGLNl_EQ"', 'broker_ticker = "SSACl_EQ"'), "names another fund"),
+        (('broker_ticker = "SGLNl_EQ"', "broker_ticker = 5"), "broker_ticker must look like"),
+        (('broker_ticker = "SGLNl_EQ"\n', ""), "broker_ticker"),  # missing
     ],
 )
 def test_invalid_config_is_refused(tmp_path: Path, change: tuple[str, str], message: str) -> None:
@@ -167,3 +181,9 @@ def test_the_bundled_units_match_the_data_sources_quotes() -> None:
 def test_the_benchmark_is_refused_in_any_spelling(tmp_path: Path, spelling: str) -> None:
     with pytest.raises(ConfigFileError, match="benchmark"):
         load_config(write(tmp_path, GOOD.replace('ticker = "SGLN"', f'ticker = "{spelling}"', 1)))
+
+
+def test_the_bundled_broker_tickers_are_the_london_listings_checked_in_the_api_check() -> None:
+    # the owner's API check, 2026-11-23: each fund's Trading 212 ticker is its London listing
+    tickers = {i.ticker: t for i, t in load_config(BUNDLED).broker_tickers.items()}
+    assert tickers == {f: f"{f}l_EQ" for f in ("VWRP", "VUKE", "EMIM", "IGLT", "VAGP", "INXG", "SGLN")}

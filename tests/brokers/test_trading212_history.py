@@ -14,7 +14,7 @@ from tradingbot.domain.market import Instrument
 from tradingbot.domain.money import Currency
 
 VWRP = Instrument("VWRP", Currency.GBP)
-TICKERS = Tickers(frozenset({VWRP}))
+TICKERS = Tickers({VWRP: "VWRPl_EQ"})
 NOW = datetime(2026, 11, 23, 7, 15, tzinfo=UTC)
 
 

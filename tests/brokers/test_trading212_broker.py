@@ -25,6 +25,7 @@ VWRP = Instrument("VWRP", Currency.GBP)
 SGLN = Instrument("SGLN", Currency.GBX)
 IGLT = Instrument("IGLT", Currency.GBP)
 STEPS = {VWRP: Decimal("0.001"), SGLN: Decimal("0.001"), IGLT: Decimal("0.01")}  # owner's probe, 2026-12-04
+TICKERS = {VWRP: "VWRPl_EQ", SGLN: "SGLNl_EQ", IGLT: "IGLTl_EQ"}
 
 
 class Canned:
@@ -46,7 +47,7 @@ class Canned:
 
 def broker(transport: object) -> Trading212Broker:
     client = Trading212Client(transport, "k:s", clock=lambda: 0.0, sleep=lambda _: None)  # type: ignore[arg-type]
-    return Trading212Broker(client, STEPS, clock=lambda: NOW)
+    return Trading212Broker(client, STEPS, TICKERS, clock=lambda: NOW)
 
 
 def position(ticker: str = "VWRPl_EQ", currency: str = "GBP", **changes: object) -> dict[str, object]:
@@ -200,12 +201,19 @@ def test_a_crash_after_sending_is_found_however_late_the_next_run(tmp_path: Path
     later = Trading212Broker(
         Trading212Client(sim, "k:s", clock=lambda: 0.0, sleep=lambda _: None),
         STEPS,
+        TICKERS,
         clock=lambda: NOW + timedelta(days=days_later),
     )
     assert reconcile(later, ledger).clean
     (settled,) = ledger.settled()
     assert (settled.intent_id, settled.state) == (intent, IntentState.FILLED)
     ledger.close()
+
+
+def test_a_fund_with_a_step_but_no_broker_ticker_is_refused_at_start() -> None:
+    client = Trading212Client(Canned({}), "k:s", clock=lambda: 0.0, sleep=lambda _: None)  # type: ignore[arg-type]
+    with pytest.raises(BrokerError, match="both a quantity step and a Trading 212 ticker"):
+        Trading212Broker(client, STEPS, {VWRP: "VWRPl_EQ"}, clock=lambda: NOW)
 
 
 def test_the_simulator_refuses_an_iglt_quantity_finer_than_its_step() -> None:

@@ -14,7 +14,6 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from tradingbot.brokers.trading212.client import DEMO_BASE
-from tradingbot.brokers.trading212.orders import BROKER_TICKERS
 from tradingbot.config.load import load_config
 
 NOW = datetime(2026, 11, 23, 9, 0, tzinfo=UTC)
@@ -22,7 +21,8 @@ CURRENCY = {"VWRPl_EQ": "GBP", "SGLNl_EQ": "GBX", "IGLTl_EQ": "GBP"}
 
 
 # each fund's quantity step as the bot is configured with it (Trading 212 refuses finer ones)
-STEPS = {BROKER_TICKERS[i.ticker]: step for i, step in load_config().universe.items()}
+_CONFIG = load_config()
+STEPS = {_CONFIG.broker_tickers[i]: step for i, step in _CONFIG.universe.items()}
 
 
 def _problem(status: int, code: str) -> tuple[int, bytes]:
