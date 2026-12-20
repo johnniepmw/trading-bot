@@ -46,7 +46,8 @@ from research.criteria import (
     summary,
 )
 from research.intraday import bars as minute_bars
-from research.intraday import momentum
+from research.intraday import fx as fx_minutes
+from research.intraday import momentum, time_of_day
 from research.intraday.simulate import Simulation, same_positions_when_poisoned, simulate
 from research.validation import (
     Window,
@@ -91,7 +92,8 @@ class Data:
     history: dict[Instrument, list[Bar]]  # the experiment's universe, in its pools
     others: dict[Instrument, list[Bar]] = field(default_factory=dict)  # benchmark-only funds
     bank_rate: dict[date, float] | None = None  # percent a year, when the export has it
-    minutes: minute_bars.MinuteExport | None = None  # intraday experiments' instrument
+    minutes: minute_bars.MinuteExport | None = None  # intraday experiments' instrument (SPY)
+    fx: fx_minutes.FxExport | None = None  # ... or EUR/USD's hour boundaries (Spec D)
 
     def cash_percent(self, setting: str) -> dict[date, float] | None:
         """The engine's cash rate for a setting, percent a year; None: cash earns nothing."""
@@ -181,6 +183,8 @@ def load_data(folder: Path, e: exp.Experiment, cat: catalogue.Catalogue, minutes
         if minutes is None:
             raise RunError(f"{e.id} is an intraday experiment: give its minute export with --minutes")
         try:
+            if e.strategy in time_of_day.STRATEGIES:
+                return Data(sha, history, others, bank_rate, fx=fx_minutes.load(minutes, cat.hold_out_start))
             loaded_minutes = minute_bars.load(minutes, cat.hold_out_start)
         except minute_bars.IntradayDataError as error:
             raise RunError(f"minute export: {error}") from error
@@ -193,6 +197,8 @@ def load_data(folder: Path, e: exp.Experiment, cat: catalogue.Catalogue, minutes
 def check_pins(e: exp.Experiment, data: Data) -> None:
     """An experiment with pinned inputs runs only on exactly those."""
     pins = e.pins
+    if e.engine == "intraday" and "manifest_sha256" in pins and "minutes_manifest_sha256" not in pins:
+        raise RunError(f"{e.id} pins its research export but not its minute export: pin both before the run")
     if "manifest_sha256" in pins and data.manifest_sha256 != pins["manifest_sha256"]:
         raise RunError(f"{e.id} is pinned to another export (manifest {data.manifest_sha256[:12]})")
     funds = [i.ticker for i in data.history]
@@ -202,7 +208,7 @@ def check_pins(e: exp.Experiment, data: Data) -> None:
         first = min(b.day for bars in data.history.values() for b in bars)
         if first != pins["series_start"]:
             raise RunError(f"{e.id} expects the series to start {pins['series_start']}, not {first}")
-    minutes_sha = data.minutes.manifest_sha256 if data.minutes else None
+    minutes_sha = next((m.manifest_sha256 for m in (data.minutes, data.fx) if m is not None), None)
     if "minutes_manifest_sha256" in pins and minutes_sha != pins["minutes_manifest_sha256"]:
         raise RunError(f"{e.id} is pinned to another minute export (manifest {(minutes_sha or '')[:12]})")
 
@@ -498,6 +504,8 @@ def evaluate(
     prior_gate: Sequence[float] = (),
     prior_all: Sequence[float] = (),
 ) -> Outcome:
+    if e.engine == "intraday" and e.strategy in time_of_day.STRATEGIES:
+        return evaluate_fx(e, data, cat, prior_gate=prior_gate, prior_all=prior_all)
     if e.engine == "intraday":
         return evaluate_intraday(e, data, cat, prior_gate=prior_gate, prior_all=prior_all)
     start = evaluation_start(e, data.history)
@@ -636,6 +644,92 @@ def evaluate_intraday(
         ),
     }
     return Outcome(runs, ev, criteria.evaluate(ev, e.gate, e.claim), sessions[0].day, extra)
+
+
+def run_fx(  # noqa: PLR0913, PLR0917 - one run's inputs
+    e: exp.Experiment, data: Data, start: date, spec: exp.RunSpec, costs: str, cash: str
+) -> tuple[Run, time_of_day.FxSimulation]:
+    """A time-of-day run's statistics, and its simulation (leg outcomes and returns) beside them."""
+    if data.fx is None:
+        raise RunError(f"{e.id} needs its EUR/USD minute export")
+    sim = time_of_day.simulate(
+        data.fx,
+        time_of_day.build(e.strategy, spec.params),
+        start=start,
+        cost=float(e.costs[costs]),
+        rate=data.cash_rate(cash),
+        initial=float(e.initial_cash),
+    )
+    name = f"{e.log_prefix}{spec.name}"
+    return Run(
+        name, spec.label, costs, cash, spec.params, sim.days, sim.equity, data.cash_rate(e.cash[0])
+    ), sim
+
+
+def evaluate_fx(
+    e: exp.Experiment,
+    data: Data,
+    cat: catalogue.Catalogue,
+    *,
+    prior_gate: Sequence[float] = (),
+    prior_all: Sequence[float] = (),
+) -> Outcome:
+    """As `evaluate_intraday`, for Spec D's time-of-day rule on EUR/USD: each leg's return on its
+    own (gate costs, no interest) is beside the runs for the claim."""
+    if data.fx is None or e.evaluation_start is None:
+        raise RunError(f"{e.id} needs its EUR/USD minute export and a pinned evaluation start")
+    start, fx = e.evaluation_start, data.fx
+    done = {
+        (spec.name, costs, cash): run_fx(e, data, start, spec, costs, cash)
+        for spec in e.runs
+        for cash in e.cash
+        for costs in e.costs
+    }
+    runs = {k: r for k, (r, _) in done.items()}
+    gate_costs, base_cash = e.gate_costs, e.cash[0]
+    base, base_sim = done[(e.base.name, gate_costs, base_cash)]
+    rule = time_of_day.build(e.strategy, e.base.params)
+    ev = Evaluation(
+        base=base,
+        neighbours=[runs[(n.name, gate_costs, base_cash)] for n in e.neighbours],
+        others=[r for k, r in runs.items() if (k[1], k[2]) != (gate_costs, base_cash)],
+        benchmarks=benchmarks(e, data, cat, base.days[0]),
+        gate_costs=gate_costs,
+        samples=e.samples,
+        seed=e.seed,
+        block=e.block,
+        lookahead_ok=time_of_day.same_positions_when_poisoned(fx, rule, start),
+        windows=five_year_windows(base),
+        prior_gate=prior_gate,
+        prior_all=prior_all,
+        trials=e.trials,
+        rate=base.rate,
+        pools={p: (cat.pool(p).start, cat.pool(p).end) for p in e.pools},
+        legs=base_sim.legs,
+    )
+    years = max((base.days[-1] - base.days[0]).days / 365.25, 1e-9)
+    window_days = sum(1 for _ in time_of_day.weekdays(start, fx.last_day))
+    extra = {
+        "streaks": streak_quantiles(base.returns, samples=e.samples, seed=e.seed, mean_block=e.block),
+        "losing_months": longest_losing_run(monthly_returns(base.days, base.equity)),
+        "under_water": longest_under_water(base.equity),
+        "risk": Counter(base_sim.outcomes),
+        "risk_heading": "| Leg outcome (window weekdays) | Days |",
+        "turnover": (base_sim.traded / statistics.fmean(base.equity) / years, base_sim.costs),
+        "funds": 1,
+        "series": e.instrument,
+        "data_line": (
+            f"Minute export manifest SHA-256 {fx.manifest_sha256}; {fx.minutes} minutes from "
+            f"{fx.first_day} to {fx.last_day} (New York), {window_days} weekdays in the window; "
+            f"{fx.crossed} minutes with the bid closing above the ask; "
+            + (
+                f"problems accepted at export: {len(fx.problems)} ({'; '.join(fx.problems)})."
+                if fx.problems
+                else "no problems recorded at export."
+            )
+        ),
+    }
+    return Outcome(runs, ev, criteria.evaluate(ev, e.gate, e.claim), fx.first_day, extra)
 
 
 def report(  # noqa: PLR0913 - the report's inputs
