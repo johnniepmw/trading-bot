@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import sqlite3
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -27,6 +28,7 @@ from tradingbot.app.remote_ledger import (
     StaleLockError,
 )
 from tradingbot.domain.money import Currency, Money
+from tradingbot.ledger.store import Ledger
 
 LEDGERS, LOCKS = "ledger-bucket", "lock-bucket"
 NOW = datetime(2026, 11, 23, 7, 15, tzinfo=UTC)
@@ -312,6 +314,26 @@ def test_a_malformed_reference_mark_stops_the_run(ready: FakeStore, clock: Clock
     run.acquire(HOLDER)
     with pytest.raises(LedgerStorageError, match="reference mark"):
         run.open()
+
+
+def test_a_stop_after_the_download_closes_the_downloaded_ledger(
+    ready: FakeStore, clock: Clock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ready.put(LOCKS, MARK_OBJECT, b'{"amount": "lots"}')
+    opened: list[Ledger] = []
+    original = Ledger.open  # bound, or the tracking fixture's wrapper
+
+    def spy(path: Path) -> Ledger:
+        opened.append(original(path))
+        return opened[-1]
+
+    monkeypatch.setattr(Ledger, "open", staticmethod(spy))
+    run = remote(ready, clock, tmp_path / "run")
+    run.acquire(HOLDER)
+    with pytest.raises(LedgerStorageError, match="reference mark"):
+        run.open()
+    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+        opened[0].open_intents()
 
 
 def test_setup_refuses_when_a_ledger_existed_before(ready: FakeStore, clock: Clock, tmp_path: Path) -> None:

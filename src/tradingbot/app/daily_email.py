@@ -1,4 +1,4 @@
-"""The daily email (monitoring step 5; docs/exec-plans/active/2026-11-23-daily-email.md).
+"""The daily email (monitoring step 5; docs/exec-plans/completed/2026-11-23-daily-email.md).
 
 After a scheduled run that opened the ledger, the job gathers the glance's figures from the
 ledger it just wrote and sends seven lines from the bot's own Gmail account (owner's choice)

@@ -1,5 +1,5 @@
 """The glance: seven lines on the account's state, each OK, WARN or STOP (daily email spec,
-docs/exec-plans/active/2026-11-23-daily-email.md). Pure: built from figures the job reads
+docs/exec-plans/completed/2026-11-23-daily-email.md). Pure: built from figures the job reads
 from the ledger it just wrote, so it can never disagree with the decision record."""
 
 from __future__ import annotations

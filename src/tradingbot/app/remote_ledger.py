@@ -238,23 +238,29 @@ class RemoteLedger:
             ledger = Ledger.open(self._path)
         except (LedgerError, sqlite3.DatabaseError) as error:
             raise LedgerStorageError(f"not a ledger: {error}") from error
+        try:  # any stop from here closes the downloaded copy
+            self._check_mark(ledger)
+        except BaseException:
+            ledger.close()
+            raise
+        self._ledger, self._generation = ledger, found.generation
+        return ledger
+
+    def _check_mark(self, ledger: Ledger) -> None:
+        """The reference mark is there, and the ledger's high-water mark isn't below it."""
         self._read_mark()
         stored = ledger.high_water_mark()
         if self._mark is None:  # only setup creates it; recreating it is an owner step
-            ledger.close()
             log.log(
                 logging.WARNING if self._scratch else logging.ERROR,  # a dry run alerts nothing
                 "reference mark missing: the run stops; restore it (ledger restore runbook)",
             )
             raise RestoredLedgerError("reference mark missing: a run never re-creates it from the ledger")
         if stored is None or stored < self._mark:
-            ledger.close()
             raise RestoredLedgerError(
                 f"the ledger's high-water mark ({stored.amount if stored else 'none'}) is below the reference"
                 f" mark ({self._mark.amount}): an older ledger was restored"
             )
-        self._ledger, self._generation = ledger, found.generation
-        return ledger
 
     def clear_for_reset(self) -> None:
         """Remove the live ledger and reference mark (versions stay). Staging only: the job
