@@ -3,7 +3,7 @@
 Things noticed but deliberately left out of scope. One line each, newest first.
 Format: `- YYYY-MM-DD <area>: <problem> — <impact> — <suggested fix>`
 
-- 2026-12-20 dashboard (review of the ledger-close fix): `Ledger.high_water_mark()` raises a plain `LedgerError` on tampered marks, which `RemoteLedger._download` doesn't wrap as `LedgerStorageError`, so `dashboard.home` answers 500 instead of its storage-error page (the job's outer handler catches it) — wrap it in `_download`; also, a failed `Ledger.create` leaves a partial file (harmless: the remote path writes into a temp dir)
+- 2026-12-20 ledger (review of the ledger-close fix; the dashboard 500 on a tampered mark was fixed 2026-12-21): a failed `Ledger.create` leaves a partial file — harmless, the remote path writes into a temp dir — delete it on failure if a local caller ever appears
 
 - 2026-12-20 carried from Phase 1 (AC10, open question 0): feed the bootstrap's circuit-breaker levels back into `risk/`, and walk the owner through the stops' trade-offs (halving at 10%, buy stop at 20%, daily-loss pause, cap against sleeve size), once a strategy passes its gate; until then the ADR-0016 constants stand
 - 2026-12-20 research quantity steps (reworded from 2026-12-04; the broker simulator now uses the config's steps): research backtests size every fund with one step (`research/run_experiment.py`, `steps=dict.fromkeys(data.history, e.quantity_step)`; 0.001 in every experiment file), so IGLT is sized more finely than Trading 212 allows — negligible effect; take each fund's step from `config/bot.toml` (or the catalogue) when a spec's result is close to the gate

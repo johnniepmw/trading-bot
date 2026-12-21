@@ -165,6 +165,22 @@ def test_a_restored_ledger_is_refused_like_the_bot_refuses_it(ran: Path) -> None
     assert "restored" in page.body
 
 
+def test_a_ledger_whose_mark_history_goes_down_is_an_error_page(ran: Path) -> None:
+    s = store(ran)
+    found = s.info("ledger", LEDGER_OBJECT)
+    assert found is not None
+    tampered = ran / "tampered.sqlite"
+    tampered.write_bytes(s.read("ledger", LEDGER_OBJECT, found.generation))
+    conn = sqlite3.connect(tampered)
+    conn.execute("INSERT INTO marks (amount, at) VALUES ('1', '2026-11-02T00:00:00+00:00')")
+    conn.commit()
+    conn.close()
+    s.write("ledger", LEDGER_OBJECT, tampered.read_bytes(), if_generation_match=found.generation)
+    page = get(dashboard(ran))
+    assert page.status is HTTPStatus.SERVICE_UNAVAILABLE
+    assert "can&#x27;t be read" in page.body
+
+
 @pytest.mark.parametrize("path", ["/pause", "/pause/confirm"])
 def test_a_get_to_the_pause_routes_changes_nothing(ran: Path, path: str) -> None:
     page = get(dashboard(ran), path)
