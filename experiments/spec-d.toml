@@ -89,3 +89,4 @@ block = 20
 [pins]   # the owner's research export (history-export-2026-12-06-6)
 manifest_sha256 = "ab5859c746e3f69d4d25935e60093f2e49c58897c2f9c7dc9594043652f119c1"
 minutes_manifest_sha256 = "ce219805d718fa916dd15eba77475ad0975494743b83008345047da505b686a8"   # the owner's OANDA export (eurusd-export, 2026-12-20; dev/ uploaded)
+return_days = 3913   # weekdays in the window, 2008-01-02 to 2022-12-30: a shorter minute export is refused

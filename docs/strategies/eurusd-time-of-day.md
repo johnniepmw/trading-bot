@@ -1,6 +1,6 @@
 # Strategy: EUR/USD time-of-day (Spec D, ADR-0022)
 
-Status: **approved by the owner 2026-12-04; not run.** Runs on the intraday research harness
+Status: **approved by the owner 2026-12-04; run on the development data 2026-12-21: NO-GO** (see Results). Runs on the intraday research harness
 (step 6 of the [plan](../exec-plans/active/2026-12-04-experiment-platform.md)). Changing
 anything here after results exist is a new trial and goes in `research/trial-log.md`.
 
@@ -81,3 +81,30 @@ same window) applies.
 5. **Deflated Sharpe**: as [Spec A](etf-rotation.md), counting every configuration of Specs A,
    B, C and D.
 6. **Fixed inputs**: £1,000 starting capital, bootstrap seed 20261129.
+
+## Results: development data, 2026-12-21 — NO-GO
+Full report: [results/2026-12-21-spec-d.md](results/2026-12-21-spec-d.md) (summary statistics
+only; runner commit 4a807be, OANDA minute export manifest `ce219805…86a8`, research export
+manifest `ab5859c7…19c1`, seed 20261129, 5,000 bootstrap samples). Window 2008-01-02 to
+2022-12-30 (15.0 years, 3,913 weekdays), 2x costs (1.7 points a round trip), cash at Bank Rate
+minus 0.25 points.
+
+| | Base (02:00 / 08:00 / 16:00) | 1/N-7 |
+|---|---|---|
+| Sharpe at 2x costs (1x) | 0.21 (0.61) | 0.63 |
+| CAGR at 2x costs (1x) | 2.1% (5.8%) | 5.9% |
+| Maximum drawdown at 2x | 23.7% | 18.3% |
+| DD95 (bootstrap) | 40.0% | |
+
+- **Claim (3a) fails on one leg**: the morning short earned +37.2% over the window (2x costs,
+  no interest), as the paper found; the afternoon long lost 8.9%. The mechanism predicts both.
+- **Claim (3b) passes**: 2018–2022 returned +5.9% at 1x costs with no interest.
+- **The effect fades**: the base run's 5-year Sharpe at 2x costs peaked at 0.84 (2013–2017)
+  and fell to −0.35 for 2018–2022.
+- **Not stable**: an hour earlier the Sharpe is −0.41, an hour later −0.02 (both below 75% of
+  the base's).
+- **Below the bar even at 1x costs**: Sharpe 0.61 and CAGR 5.8%, under 1/N-7's 0.63 and 5.9%,
+  with deeper drawdowns. The Deflated Sharpe is 0.000 over the 34 configurations.
+
+The hold-out stays closed (gate interpretation 3). Twelve rows in `research/trial-log.md`
+(176 in all).
