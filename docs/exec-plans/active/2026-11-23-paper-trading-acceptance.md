@@ -1,6 +1,6 @@
 # Paper-trading acceptance test plan
 
-- **Status**: active (2026-12-20): A1–A6, B1–B4, D6 passed; D4, E2, E4, E6 passed as job-level drills (D4's staging leg open, the owner's); next D7 (Mon 21 Dec, 06:50), D1 (Mon 4 Jan), D5 and the owner-run tests (D2, D3, E1, E3, E5, E7); Stage C waits for the mark adjustment (before live)
+- **Status**: active (2026-12-21): A1–A6, B1–B4, D6 passed; D4, E2, E4, E6 passed as job-level drills (D4's staging leg open, the owner's); D7 passed; next D1 (Mon 4 Jan), D5 and the owner-run tests (D2, D3, E1, E3, E5, E7); Stage C waits for the mark adjustment (before live)
 - **Risk class**: standard (a plan; the steps run against the Trading 212 demo account only)
 - **Started**: 2026-11-23
 
@@ -126,4 +126,5 @@ each. You see an alert email for every adjustment.
 | 2026-12-20 | E2 | `test_drill_e2_*` | pass: the first order accepted then timed out; the run stopped (alert `cycle_stopped`) with the intent UNKNOWN; the next run matched it from the broker's records (FILLED), sent the rest, nothing twice |
 | 2026-12-20 | E4 | `test_drill_e4_*` | pass: on the next month end with the broker's prices 3% above the data, "price cross-check failed", alert `cycle_stopped`, no orders |
 | 2026-12-20 | E6 | `test_drill_e6_*` | pass: a ledger set up on 19 Nov (all cash), equity cut 6% then a further 6% between runs: one `drawdown` alert at 5% (24 Nov), one at 10% (25 Nov), none the next run; November's month end, 11.6% down, bought from cash and every buy stopped at the position cap at no more than 12.5% of equity (half of 25%; the targets were 14%) |
+| 2026-12-21 | D7 | deploy run 50746220857 (dispatched 06:50 UK, prod schedule on, its run due 07:15); production job re-run 07:51 | pass: production refused at 06:53 with exit 75 ("Prod deploy refused by the window ... nothing changed"), no incident issue opened; build and staging deployed; the re-run after the window succeeded at 07:52 |
 | | | | |
