@@ -98,13 +98,13 @@ minus 0.25 points.
 
 - **Claim (3a) fails on one leg**: the morning short earned +37.2% over the window (2x costs,
   no interest), as the paper found; the afternoon long lost 8.9%. The mechanism predicts both.
-- **Claim (3b) passes**: 2018–2022 returned +5.9% at 1x costs with no interest.
+- **Claim (3b) passes**: 2018–2022 returned +5.9% in all over the five years at 1x costs with no interest.
 - **The effect fades**: the base run's 5-year Sharpe at 2x costs peaked at 0.84 (2013–2017)
   and fell to −0.35 for 2018–2022.
 - **Not stable**: an hour earlier the Sharpe is −0.41, an hour later −0.02 (both below 75% of
   the base's).
-- **Below the bar even at 1x costs**: Sharpe 0.61 and CAGR 5.8%, under 1/N-7's 0.63 and 5.9%,
-  with deeper drawdowns. The Deflated Sharpe is 0.000 over the 34 configurations.
+- **Below the bar even at 1x costs**: Sharpe 0.61 and CAGR 5.8%, under 1/N-7's 0.63 and 5.9%
+  (its maximum drawdown, 17.1%, is shallower than 1/N-7's 18.3% only at 1x; at 2x it is 23.7%). The Deflated Sharpe is 0.000 over the 34 configurations.
 
 The hold-out stays closed (gate interpretation 3). Twelve rows in `research/trial-log.md`
 (176 in all).
