@@ -9,7 +9,10 @@ name: agent-review
 # paths in the checkout with the base branch's versions before Claude starts (a PR must
 # not change the reviewer's settings), and keeps the PR's versions in `.claude-pr/`.
 # Hooks are switched off too: the reviewer only reads, and a hook would run repo code
-# while the token is present.
+# while the token is present. For the same reason the job runs no script from the PR: the
+# risk classifier and the comment helper are the default branch's copies, kept outside the
+# workspace, so a PR's edited script (or a process it leaves behind) never runs beside the
+# Claude token and the pull-requests: write token.
 
 on:
   pull_request:
@@ -37,6 +40,27 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Check out the default branch's helper scripts (trusted code only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: .agentic-trusted
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/risk_classify.py
+            scripts/pr-comment.sh
+            .github/risk-paths.txt
+          sparse-checkout-cone-mode: false
+
+      - name: Move the helper scripts out of the workspace
+        run: |
+          trusted="$RUNNER_TEMP/trusted"
+          mkdir -p "$trusted/scripts" "$trusted/.github"
+          cp .agentic-trusted/scripts/risk_classify.py .agentic-trusted/scripts/pr-comment.sh "$trusted/scripts/"
+          cp .agentic-trusted/.github/risk-paths.txt "$trusted/.github/"
+          rm -rf .agentic-trusted
+          echo "TRUSTED=$trusted" >> "$GITHUB_ENV"
+
       - name: Prepare review inputs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -45,8 +69,9 @@ jobs:
           mkdir -p .agentic/review
           git diff HEAD^1 HEAD > .agentic/review/diff.patch
           git diff --stat HEAD^1 HEAD > .agentic/review/stat.txt
+          git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt"
           gh pr view "$PR" --json title,body,author,headRefName > .agentic/review/pr.json
-          python3 scripts/risk_classify.py --base HEAD^1 > .agentic/review/risk.json
+          python3 "$TRUSTED/scripts/risk_classify.py" --files-from "$RUNNER_TEMP/changed.txt" > .agentic/review/risk.json
           wc -l .agentic/review/diff.patch
 
       - name: Review
@@ -89,4 +114,4 @@ jobs:
         run: |
           f=.agentic/review/report.md
           [ -s "$f" ] || echo "Agent review did not produce a report. Check the workflow log." > "$f"
-          bash scripts/pr-comment.sh "$PR" agent-review "$f"
+          bash "$TRUSTED/scripts/pr-comment.sh" "$PR" agent-review "$f"
