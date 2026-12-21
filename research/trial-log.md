@@ -164,3 +164,15 @@
 | c2-entry1545 | close-1000-in-1545-long-short | 1x | {'signal_from': 'previous-close', 'signal_at': '10:00', 'entry': '15:45', 'short': True} | -0.110592 | 1761 |  | spec-c2 | seen | none | 6199f71148c4 |
 | c2-entry1545 | close-1000-in-1545-long-short | etf-2x | {'signal_from': 'previous-close', 'signal_at': '10:00', 'entry': '15:45', 'short': True} | -0.798649 | 1761 |  | spec-c2 | seen | none | 440a3937941c |
 | c2-entry1545 | close-1000-in-1545-long-short | etf-1x | {'signal_from': 'previous-close', 'signal_at': '10:00', 'entry': '15:45', 'short': True} | -0.417184 | 1761 |  | spec-c2 | seen | none | 25ae3d5433f5 |
+| d-base | short-0200-long-0800-flat-1600 | 2x | {'short_from': '02:00', 'long_from': '08:00', 'flat_from': '16:00'} | 0.013207 | 3913 |  | spec-d | untouched+seen | bankrate-0.25 | 51c6e9b255e2 |
+| d-base | short-0200-long-0800-flat-1600 | 1x | {'short_from': '02:00', 'long_from': '08:00', 'flat_from': '16:00'} | 0.038691 | 3913 |  | spec-d | untouched+seen | bankrate-0.25 | 6583166a8721 |
+| d-base | short-0200-long-0800-flat-1600 | 2x | {'short_from': '02:00', 'long_from': '08:00', 'flat_from': '16:00'} | 0.009121 | 3913 |  | spec-d | untouched+seen | none | 797ab28d04a3 |
+| d-base | short-0200-long-0800-flat-1600 | 1x | {'short_from': '02:00', 'long_from': '08:00', 'flat_from': '16:00'} | 0.034604 | 3913 |  | spec-d | untouched+seen | none | e5c1d567f7c3 |
+| d-earlier | short-0100-long-0700-flat-1500 | 2x | {'short_from': '01:00', 'long_from': '07:00', 'flat_from': '15:00'} | -0.025755 | 3913 |  | spec-d | untouched+seen | bankrate-0.25 | f0fdca1ff880 |
+| d-earlier | short-0100-long-0700-flat-1500 | 1x | {'short_from': '01:00', 'long_from': '07:00', 'flat_from': '15:00'} | 0.000081 | 3913 |  | spec-d | untouched+seen | bankrate-0.25 | 545cbbf039f5 |
+| d-earlier | short-0100-long-0700-flat-1500 | 2x | {'short_from': '01:00', 'long_from': '07:00', 'flat_from': '15:00'} | -0.029918 | 3913 |  | spec-d | untouched+seen | none | 967bb5f97cb7 |
+| d-earlier | short-0100-long-0700-flat-1500 | 1x | {'short_from': '01:00', 'long_from': '07:00', 'flat_from': '15:00'} | -0.004084 | 3913 |  | spec-d | untouched+seen | none | 1fb85e27ccf4 |
+| d-later | short-0300-long-0900-flat-1700 | 2x | {'short_from': '03:00', 'long_from': '09:00', 'flat_from': '17:00'} | -0.001080 | 3913 |  | spec-d | untouched+seen | bankrate-0.25 | 45fd6a4a2cb2 |
+| d-later | short-0300-long-0900-flat-1700 | 1x | {'short_from': '03:00', 'long_from': '09:00', 'flat_from': '17:00'} | 0.025791 | 3913 |  | spec-d | untouched+seen | bankrate-0.25 | 0c7dbe8c67c0 |
+| d-later | short-0300-long-0900-flat-1700 | 2x | {'short_from': '03:00', 'long_from': '09:00', 'flat_from': '17:00'} | -0.005387 | 3913 |  | spec-d | untouched+seen | none | 75d6e1f26fea |
+| d-later | short-0300-long-0900-flat-1700 | 1x | {'short_from': '03:00', 'long_from': '09:00', 'flat_from': '17:00'} | 0.021480 | 3913 |  | spec-d | untouched+seen | none | 6f9de9990164 |

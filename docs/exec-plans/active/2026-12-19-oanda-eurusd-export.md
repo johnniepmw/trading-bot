@@ -1,6 +1,6 @@
 # Spec D's EUR/USD minute bars from OANDA instead of Dukascopy
 
-- **Status**: active: the script shipped in #123 (2026-12-19); Spec D built up to its run (2026-12-20); waiting on the owner's export, then Spec D is pinned and run
+- **Status**: active (2026-12-21): the owner's export is done, pinned and used for Spec D's run (NO-GO); left: delete the Dukascopy script (tech-debt; a high-risk `scripts/**` change, kept out of the results PR)
 - **Parent**: [experiment platform plan](2026-12-04-experiment-platform.md), Order of work step 0
   (data) for Spec D
 - **Spec**: [docs/strategies/eurusd-time-of-day.md](../../strategies/eurusd-time-of-day.md) (data section amended)
@@ -74,3 +74,6 @@ so this is not a new trial.
   layout (`dev/eurusd-<year>.csv.gz`, the manifest's hashes, no `holdout/`). Left: the owner's
   export, its manifest pinned in `experiments/spec-d.toml`, one run; then delete the Dukascopy
   script (tech-debt).
+- 2026-12-21: the owner's export (2026-12-20; 6,902,721 minutes, no problems; `dev/`
+  5,433,340 minutes) uploaded as `manifest.json` and `dev/` only, in five parts; every file
+  matched its manifest hash. Pinned in `experiments/spec-d.toml`; Spec D run once: NO-GO.

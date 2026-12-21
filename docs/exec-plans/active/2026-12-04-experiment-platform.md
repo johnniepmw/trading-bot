@@ -1,6 +1,6 @@
 # Experiment platform: strategies as plug-ins, experiments as config files
 
-- **Status**: active (2026-12-20): steps 0–2 shipped; Specs A, B and C were run, all NO-GO; Spec D waits on the owner's OANDA export; step 3 (live cycle and shadow mode, high risk) not started, owner decision pending (see the 2026-12-20 progress line)
+- **Status**: active (2026-12-21): steps 0–2 shipped; Specs A, B, C and D were run, all NO-GO; step 3 (live cycle and shadow mode, high risk) not started, owner decision pending (see the 2026-12-20 progress line)
 - **Branch / PR**: one PR per step in "Order of work"
 - **Risk class**: standard for `strategy/`, `portfolio/`, `backtest/`, `research/` and docs;
   **high** for `research/universe.toml`, `scripts/`, `config/`, the ledger, `app/`, `brokers/`
@@ -337,3 +337,8 @@ ceilings beyond what an accepted ADR-0023 adds; ML; running two strategies live 
   convention is recorded in spec-d.toml's conditions. Decided: when the export arrives, pin
   `return_days` with its manifest (catches a window short of 2022-12-30); per-leg Sharpe is not
   added to the report: each leg's own return is in the claim row.
+- 2026-12-21: the owner's OANDA export (manifest `ce219805…`, `dev/` only) verified and pinned;
+  Spec D run once: **NO-GO** (Sharpe 0.21 at 2x costs, 0.61 at 1x; the morning short earned
+  +37.2%, the afternoon long −8.9%; 2018–2022's 5-year Sharpe −0.35 at 2x; neighbours unstable).
+  Results in `docs/strategies/eurusd-time-of-day.md`; 12 rows in the trial log (176 in all).
+  Every planned spec (A–D) is now NO-GO on its development data.
