@@ -240,7 +240,7 @@ class RemoteLedger:
             raise LedgerStorageError(f"not a ledger: {error}") from error
         try:  # any stop from here closes the downloaded copy
             self._check_mark(ledger)
-        except LedgerError as error:  # e.g. a mark history that goes down: tampered
+        except (LedgerError, ArithmeticError) as error:  # a mark history that goes down, or unparseable
             ledger.close()
             raise LedgerStorageError(f"ledger refused: {error}") from error
         except BaseException:
