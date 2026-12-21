@@ -342,3 +342,5 @@ ceilings beyond what an accepted ADR-0023 adds; ML; running two strategies live 
   +37.2%, the afternoon long −8.9%; 2018–2022's 5-year Sharpe −0.35 at 2x; neighbours unstable).
   Results in `docs/strategies/eurusd-time-of-day.md`; 12 rows in the trial log (176 in all).
   Every planned spec (A–D) is now NO-GO on its development data.
+- 2026-12-21: planning brief for the next round: [docs/strategies/README.md](../../strategies/README.md)
+  (all seven trial sets side by side, lessons, data held, open decisions).
