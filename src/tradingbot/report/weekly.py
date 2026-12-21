@@ -1,4 +1,4 @@
-"""The weekly view (dashboard slice 2; docs/exec-plans/active/2026-11-23-dashboard.md).
+"""The weekly view (dashboard slice 2; docs/exec-plans/completed/2026-11-23-dashboard.md).
 
 Pure: SVG and HTML built from figures the app reads from the ledger. No scripts (the CSP
 forbids them), so hover is each chart's `<title>`; every chart also has its numbers in a

@@ -1,4 +1,4 @@
-"""The dashboard service (dashboard plan, slice 1; docs/exec-plans/active/2026-11-23-dashboard.md).
+"""The dashboard service (dashboard plan, slice 1; docs/exec-plans/completed/2026-11-23-dashboard.md).
 
 `python -m tradingbot.app serve` answers on $PORT behind IAP (owner only; ADR-0020). It reads
 the latest ledger into a scratch copy, never takes the lock and never writes the ledger
