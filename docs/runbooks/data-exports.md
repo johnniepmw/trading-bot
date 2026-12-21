@@ -94,7 +94,6 @@ candles, and only from the practice (demo) host: it can't see or touch any accou
 If it refuses with data problems, send the agent the problem lines (dates and counts, no
 account data). Don't use `--accept-problems` without agreeing it first.
 
-`scripts/export_eurusd_minutes.py` (Dukascopy) is kept until the OANDA export is uploaded.
 
 ## If something fails
 Every script exits with one `export failed:` line and writes nothing. A fetch error naming a
