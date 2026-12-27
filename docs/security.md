@@ -76,8 +76,11 @@
 - agent-review runs Claude with the review token but no hooks, and with `.claude/` and
   `CLAUDE.md` taken from the base branch (the review action does this), so a PR can't run
   code through Claude's config or change the reviewer's settings while the token is
-  present. The job's input-prep and comment steps still run the PR's `scripts/`, which
-  are high risk (`scripts/**`) and need `/approve-risk`.
+  present. Its input-prep and comment steps run the default branch's copies of
+  `scripts/risk_classify.py`, `scripts/pr-comment.sh` and `.github/risk-paths.txt`, kept
+  outside the workspace, never the PR's. Left open (tech-debt): a same-repo PR that edits
+  the workflow runs its own version (no more than push access gives), and the reviewer's
+  `Write` and `Read` tools aren't limited by path.
 - Branch ruleset on `main`: PR required, required checks, linear history, no force
   push, no deletion. Changes to `.github/`, `.claude/settings.json`, hooks, the kit
   (`.claude/kit.lock`) and `infra/` are high risk.
