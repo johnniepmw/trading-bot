@@ -265,6 +265,48 @@ def test_a_corrupt_download_is_refused(ready: FakeStore, clock: Clock, tmp_path:
         run.open()
 
 
+def test_a_download_with_a_tampered_mark_history_is_a_storage_error(
+    ready: FakeStore, clock: Clock, tmp_path: Path
+) -> None:
+    tampered = tmp_path / "tampered.sqlite"
+    tampered.write_bytes(ready.data(LEDGERS, LEDGER_OBJECT) or b"")
+    conn = sqlite3.connect(tampered)
+    conn.execute("INSERT INTO marks (amount, at) VALUES ('900', '2026-11-02T00:00:00+00:00')")
+    conn.commit()
+    conn.close()
+    ready.put(LEDGERS, LEDGER_OBJECT, tampered.read_bytes())
+    run = remote(ready, clock, tmp_path / "run")
+    run.acquire(HOLDER)
+    with pytest.raises(LedgerStorageError, match="ledger refused: high-water mark 900"):
+        run.open()
+
+
+def test_a_download_with_an_unreadable_mark_is_refused_and_closed(
+    ready: FakeStore, clock: Clock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tampered = tmp_path / "tampered.sqlite"
+    tampered.write_bytes(ready.data(LEDGERS, LEDGER_OBJECT) or b"")
+    conn = sqlite3.connect(tampered)
+    conn.execute("INSERT INTO marks (amount, at) VALUES ('lots', '2026-11-02T00:00:00+00:00')")
+    conn.commit()
+    conn.close()
+    ready.put(LEDGERS, LEDGER_OBJECT, tampered.read_bytes())
+    opened: list[Ledger] = []
+    original = Ledger.open
+
+    def spy(path: Path) -> Ledger:
+        opened.append(original(path))
+        return opened[-1]
+
+    monkeypatch.setattr(Ledger, "open", staticmethod(spy))
+    run = remote(ready, clock, tmp_path / "run")
+    run.acquire(HOLDER)
+    with pytest.raises(LedgerStorageError, match="ledger refused"):
+        run.open()
+    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+        opened[0].open_intents()
+
+
 # --- AC3: a restored ledger can't lower the high-water mark ----------------------------
 def test_setup_records_the_reference_mark(ready: FakeStore) -> None:
     assert json.loads(ready.data(LOCKS, MARK_OBJECT) or b"") == {"amount": "1000", "currency": "GBP"}
