@@ -48,7 +48,7 @@ also_copy = ["src/tradingbot/", "stack.mk", "pyproject.toml"]
 
 [dependency-groups]
 dev = [
-    "hypothesis>=6.177.1",
+    "hypothesis>=6.179.0",
     "import-linter>=2.18",
     "mutmut>=3.10.0",
     "mypy>=2.5.0",
